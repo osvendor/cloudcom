@@ -2350,7 +2350,7 @@ async function syncFromGitHubRelease(
       }
     }
     if (!plan.some((entry) => entry.component === 'backup' && entry.platform === 'windows' && entry.arch === 'amd64')) {
-      throw new Error('Windows release is missing verified backup/windows/amd64');
+      throw new Error('Windows release is missing breeze-backup-windows-amd64.exe or its verified metadata');
     }
   }
 

@@ -59,13 +59,12 @@ vi.mock('../../services/partnerTrust', () => ({
   }),
 }));
 
-const { createRemoteSession, RemoteSessionDeniedError } = vi.hoisted(() => ({
-  createRemoteSession: vi.fn(),
-  RemoteSessionDeniedError: class extends Error {
-    constructor(public code: string, public reason: string) { super(code); }
-  },
-}));
-vi.mock('../../services/remoteSessionCreate', () => ({ createRemoteSession, RemoteSessionDeniedError }));
+const { createRemoteSession } = vi.hoisted(() => ({ createRemoteSession: vi.fn() }));
+import { RemoteSessionDeniedError } from '../../services/remoteSessionCreate';
+vi.mock('../../services/remoteSessionCreate', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/remoteSessionCreate')>();
+  return { ...actual, createRemoteSession };
+});
 
 // Scripted select results, consumed in call order.
 const selectResults: unknown[][] = [];

@@ -18,7 +18,10 @@ const net = vi.hoisted(() => ({
 vi.mock("../db", () => ({
   db: {
     execute: vi.fn(async () => [{ ro: "off" }]),
-    select: vi.fn(() => ({ from: () => ({ where: async () => [] }) })),
+    select: vi.fn(() => ({ from: () => ({ where: async () => process.env.APP_VERSION ? [] : [
+        { component: "agent", platform: "linux", architecture: "amd64" },
+        { component: "backup", platform: "linux", architecture: "amd64" },
+      ] }) })),
     transaction: vi.fn(async (fn: (t: unknown) => Promise<void>) =>
       fn({
         update: () => ({ set: () => ({ where: async () => undefined }) }),

@@ -50,7 +50,10 @@ vi.mock("../db", () => {
   return {
     db: {
       execute: vi.fn(async () => [{ ro: state.readOnly ? "on" : "off" }]),
-      select: vi.fn(() => ({ from: () => ({ where: async () => [] }) })),
+      select: vi.fn(() => ({ from: () => ({ where: async () => process.env.APP_VERSION ? [] : [
+        { component: "agent", platform: "linux", architecture: "amd64" },
+        { component: "backup", platform: "linux", architecture: "amd64" },
+      ] }) })),
       transaction: vi.fn(async (fn: (t: typeof tx) => Promise<void>) => fn(tx)),
     },
     withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
@@ -267,6 +270,7 @@ describe("BINARY_SOURCE=github boot sync on a read-only database (#11741)", { ti
   it("defers when the current-version safety net's writes are refused", async () => {
     // /releases/latest registers fine; the running RC's own release is
     // refused (the safety net used to log that and carry on).
+    delete process.env.BINARY_VERSION; // no explicit binary override: exercise the running RC safety net
     process.env.APP_VERSION = "0.128.0-rc.1";
     state.readOnly = false;
     state.refuse = (v) => v.version === "0.128.0-rc.1";
