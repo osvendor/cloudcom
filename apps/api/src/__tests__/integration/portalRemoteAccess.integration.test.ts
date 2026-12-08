@@ -104,7 +104,7 @@ describe('portal remote database authorization', () => {
       expect(await loadPortalRemoteAssignment({ ...principal, id: f.bob.id }, f.deviceA.id)).toBeNull();
       expect(await loadPortalRemoteAssignment(principal, f.deviceB.id)).toBeNull();
       expect(await loadPortalRemoteAssignment({ ...principal, authEpoch: 2 }, f.deviceA.id)).toBeNull();
-      await db.update(portalUsers).set({ status: 'disabled' }).where(eq(portalUsers.id, f.alice.id));
+      await db.update(portalUsers).set({ status: 'disabled', disabledBy: 'msp' }).where(eq(portalUsers.id, f.alice.id));
       expect(await loadPortalRemoteAssignment(principal, f.deviceA.id)).toBeNull();
     });
   });
