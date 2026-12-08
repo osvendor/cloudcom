@@ -60,7 +60,7 @@ import {
 import { normalizeAlertThresholds, evaluateAiBudgetThresholds } from '../services/aiBudgetAlerts';
 import { db, withDbTransaction } from '../db';
 import { aiSessions, aiMessages, aiToolExecutions, auditLogs, organizations, devices, actionIntents, scriptProposals, scriptExecutions, aiScriptLaneState } from '../db/schema';
-import { eq, and, desc, gte, lte, count, avg, sql as drizzleSql, type SQL } from 'drizzle-orm';
+import { eq, and, desc, gte, inArray, lte, count, avg, sql as drizzleSql, type SQL } from 'drizzle-orm';
 import { REVEAL_WINDOW_DAYS } from '../services/actionIntents/resultSecrets';
 import { PERMISSIONS } from '../services/permissions';
 import {
@@ -127,6 +127,7 @@ import {
 } from '../services/topology/aiSessionAccess';
 
 import { createTicketFromChatSchema, type AiContinuationRequired, type AiTicketDraft } from '@breeze/shared';
+import type { AiStreamEvent } from '@breeze/shared/types/ai';
 import { deviceInSiteScope } from './tickets/siteScope';
 import { timeActorFrom } from './timeEntries/timeEntries';
 import { pageContextWriteDefaultOrgId } from '../services/aiSessionOrgAnchor';
@@ -177,6 +178,24 @@ function generateSessionTitle(content: string): string {
   const truncated = cleaned.slice(0, 80);
   const lastSpace = truncated.lastIndexOf(' ');
   return (lastSpace > 20 ? truncated.slice(0, lastSpace) : truncated) + '…';
+}
+
+/**
+ * #9428: the id of the session's most recent USER row when it has exactly this
+ * text — the failed turn's message a "Try again" re-runs — else null. Rows the
+ * failed turn wrote after it (partial assistant text, tool_use rows, the fixed
+ * provider-failure reply) are skipped: they belong to that same turn. Whether
+ * the turn failed is the client's call (it sends `retry` only for one).
+ * Caller-scoped: runs inside the request's own DB context, as the insert does.
+ */
+async function lastUserRowIdWithContent(sessionId: string, content: string): Promise<string | null> {
+  const [latest] = await db
+    .select({ id: aiMessages.id, content: aiMessages.content })
+    .from(aiMessages)
+    .where(and(eq(aiMessages.sessionId, sessionId), eq(aiMessages.role, 'user')))
+    .orderBy(desc(aiMessages.createdAt))
+    .limit(1);
+  return latest && latest.content === content ? latest.id : null;
 }
 
 type AiTurnBudgetDispatch = { reservationId: string; maxBudgetUsd?: number };
@@ -924,7 +943,8 @@ aiRoutes.post(
     }
 
     // #10426: Wisp's standing state (loop cadence, first look, concerns,
-    // watches, check-ins, spend, alerts) rides on THIS turn ahead of the
+    // watches, check-ins, spend, alerts; since #11677 open tickets, offline
+    // devices and approvals waiting) rides on THIS turn ahead of the
     // check-ins, so the system prompt stays cache-stable
     // (services/wisp/standingStateTurn.ts; facts cached up to 60 s). Null
     // when nothing changed since the last block this session was sent;
@@ -1177,11 +1197,21 @@ aiRoutes.post(
       });
 
       try {
-        const [userRow] = await db.insert(aiMessages).values({
-          sessionId,
-          role: 'user',
-          content: sanitizedContent,
-        }).returning({ id: aiMessages.id });
+        // #9428: "Try again" re-sends the failed turn's message. Its row was
+        // already saved by the failed POST, so re-use it (and anchor on it)
+        // rather than persisting the same message twice. Only the session's
+        // most recent user row with exactly this text qualifies (rows the
+        // failed turn wrote after it are skipped); otherwise this is a new
+        // message. The lookup runs in this same caller-scoped context as the
+        // insert.
+        const retriedRowId = body.retry === true ? await lastUserRowIdWithContent(sessionId, sanitizedContent) : null;
+        const [userRow] = retriedRowId
+          ? [{ id: retriedRowId }]
+          : await db.insert(aiMessages).values({
+            sessionId,
+            role: 'user',
+            content: sanitizedContent,
+          }).returning({ id: aiMessages.id });
         // #9427: the anchor an attaching client splices this turn's replay
         // after. Set before the turn is pushed.
         activeSession.turnUserMessageId = userRow?.id ?? null;
@@ -1330,7 +1360,10 @@ aiRoutes.post(
           data: JSON.stringify({
             type: 'error',
             message,
-          }),
+            // #9428: the turn may still be running server-side; a client
+            // reloads before offering to re-send (it may have answered).
+            code: 'stream_error',
+          } satisfies AiStreamEvent),
         });
       } finally {
         activeSession.eventBus.unsubscribe(subscriptionId);
@@ -2072,14 +2105,15 @@ aiRoutes.get(
     // it directly.
     const reviewerDisagreements = await loadScriptProposalReviewerDisagreements(orgId, since, until);
 
-    // 3. Unattended runs in the window (W04, #5612)
+    // 3. Unattended runs in the window (W04, #5612): the reviewer lane's and
+    // those an unattended MCP principal ran under its partner's ceiling.
     const [unattendedCountRow] = await db
       .select({ count: drizzleSql<number>`COUNT(*)::int` })
       .from(scriptExecutions)
       .where(
         and(
           eq(scriptExecutions.orgId, orgId),
-          eq(scriptExecutions.approvalMethod, 'unattended_reviewer_gated'),
+          inArray(scriptExecutions.approvalMethod, ['unattended_reviewer_gated', 'unattended_mcp_principal']),
           gte(scriptExecutions.createdAt, since),
           lte(scriptExecutions.createdAt, until),
         ),

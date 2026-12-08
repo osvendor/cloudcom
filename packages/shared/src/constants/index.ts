@@ -9,6 +9,10 @@ export * from './permissions';
 // by api, agent helpers, and the web layer). See ./configFeatureTypes.ts (#2004).
 export * from './configFeatureTypes';
 
+// Event types a policy automation (and the AI tool that authors one) may offer;
+// published-only, contract-tested against the API publishers (#12710).
+export * from './policyAutomationEventTypes';
+
 // Canonical in-app notification types shared by API filters and web UI.
 export * from './notificationTypes';
 
@@ -207,3 +211,6 @@ export * from './alertLifecycle';
 // OAuth authorization-server error page reasons (#9938), shared by the API
 // renderError hook and the web /oauth/consent/error page. Leaf module, no imports.
 export * from './oauthErrorPage';
+// DR plan group step types + case-insensitive normaliser, shared by the plan
+// editor and the execution dispatcher (#11856). Leaf module, no imports.
+export * from './drStepTypes';

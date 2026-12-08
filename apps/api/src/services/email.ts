@@ -2,6 +2,7 @@ import type { AlertOwnerKind } from '@breeze/shared';
 import nodemailer, { type Transporter } from 'nodemailer';
 import { Resend } from 'resend';
 import { captureException } from './sentry';
+import { recordEmailSendFailure, recordEmailSendSuccess, recordResendQuotaHeaders } from './emailMetrics';
 import {
   escapeHtml,
   getSupportEmail,
@@ -9,8 +10,10 @@ import {
   renderLayout,
   renderLinkRow,
 } from './emailLayout';
-import type { PartnerLaneMailPurpose, PlatformMailPurpose } from './emailDomains/mailPurposes';
-import { platformFallbackFrom, resolveSender } from './emailDomains/senderResolution';
+import { mailPurposePolicy, type MailPurpose, type PartnerLaneMailPurpose, type PlatformMailPurpose } from './emailDomains/mailPurposes';
+import { platformFallbackFrom, resolveSender, type HeldReason, type SendTrigger } from './emailDomains/senderResolution';
+
+export type { HeldReason, SendTrigger } from './emailDomains/senderResolution';
 import {
   renderPartnerEmail,
   type PartnerEmailCustom,
@@ -66,6 +69,43 @@ export class EmailTransportError extends Error implements EmailTransportErrorFie
   }
 }
 
+/**
+ * A partner-lane send that was refused rather than moved to the platform
+ * sender (senderResolution.ts `HeldReason`). Nothing was sent on either lane.
+ * There is no hold queue: `retryAt` is when trying again can succeed. Queue
+ * and outbox senders reschedule to it within their own maximum age, and
+ * synchronous routes answer with a 4xx (services/emailDomains/heldSend.ts).
+ */
+function missingTrigger(purpose: string): 'internal' {
+  if (mailPurposePolicy(purpose as MailPurpose).lane === 'partner') {
+    console.warn('[email] partner-lane send without a trigger; counted as internal', { purpose });
+  }
+  return 'internal';
+}
+
+export class EmailSendHeldError extends Error {
+  readonly reason: HeldReason;
+  readonly partnerId: string;
+  readonly purpose: string;
+  readonly retryAt: Date;
+
+  constructor(fields: { reason: HeldReason; partnerId: string; purpose: string; retryAt: Date }) {
+    super(
+      fields.reason === 'domain_suspended'
+        ? `Email not sent: partner ${fields.partnerId}'s sending domain is suspended by an administrator ` +
+          `(purpose ${fields.purpose}). It was held, not sent from the platform sender.`
+        : `Email not sent: partner ${fields.partnerId} reached its daily partner-lane send cap ` +
+          `(purpose ${fields.purpose}). It was held, not sent from the platform sender; ` +
+          'the cap resets at 00:00 UTC.',
+    );
+    this.name = 'EmailSendHeldError';
+    this.reason = fields.reason;
+    this.partnerId = fields.partnerId;
+    this.purpose = fields.purpose;
+    this.retryAt = fields.retryAt;
+  }
+}
+
 export interface SendEmailBase {
   to: string | string[];
   cc?: string | string[];
@@ -92,7 +132,11 @@ export interface RawEmailMessage extends SendEmailBase {
 
 /**
  * Every send declares WHAT IT IS; `services/emailDomains/mailPurposes.ts`
- * decides who it is from. There is no raw `from`: an unclassified send does
+ * decides who it is from. A partner-lane send also declares WHO CAUSED IT
+ * (`trigger`, #12249): `external` for mail an outsider can make Breeze send
+ * (inbound autoresponse, portal self-registration and password reset,
+ * trust-page access confirmation), `internal` otherwise. It picks the daily
+ * bucket; see senderResolution.ts `SendTrigger`. There is no raw `from`: an unclassified send does
  * not compile (spec G5), and a spoofed envelope address is unrepresentable.
  *
  * A partner-lane purpose MUST state its partner — `null` is allowed and means
@@ -101,8 +145,8 @@ export interface RawEmailMessage extends SendEmailBase {
  * context, never from request input (spec §8.1).
  */
 export type SendEmailParams = SendEmailBase & (
-  | { purpose: PlatformMailPurpose; partnerId?: never; partnerName?: never }
-  | { purpose: PartnerLaneMailPurpose; partnerId: string | null; partnerName?: string | null }
+  | { purpose: PlatformMailPurpose; partnerId?: never; partnerName?: never; trigger?: never }
+  | { purpose: PartnerLaneMailPurpose; trigger: SendTrigger; partnerId: string | null; partnerName?: string | null }
 );
 
 export interface InvoiceEmailParams {
@@ -145,7 +189,7 @@ export type PasswordResetEmailParams = {
   supportEmail?: string;
 } & (
   | { purpose: 'auth.password_reset' }
-  | { purpose: 'portal.password_reset'; partnerId: string | null; partnerName?: string | null }
+  | { purpose: 'portal.password_reset'; trigger: SendTrigger; partnerId: string | null; partnerName?: string | null }
 );
 
 export interface PortalInviteEmailParams {
@@ -162,6 +206,8 @@ export interface PortalInviteEmailParams {
    */
   partnerId: string | null;
   partnerName?: string;
+  /** Who caused this send (#12249); picks the daily bucket. */
+  trigger: SendTrigger;
   /** Partner-saved template override; null/absent uses code defaults. */
   custom?: PartnerEmailCustom | null;
   /**
@@ -195,6 +241,8 @@ export interface PortalAccessDecisionEmailParams {
   orgName?: string;
   partnerId: string | null;
   partnerName?: string;
+  /** Who caused this send (#12249); picks the daily bucket. */
+  trigger: SendTrigger;
 }
 
 export interface PortalAccessApprovedEmailParams extends PortalAccessDecisionEmailParams {
@@ -217,6 +265,8 @@ export interface PortalSelfRegistrationLinkEmailParams {
   orgName: string;
   partnerId: string | null;
   partnerName: string | null;
+  /** Who caused this send (#12249); picks the daily bucket. */
+  trigger: SendTrigger;
 }
 
 export interface PortalSelfRegistrationExistingAccountEmailParams {
@@ -226,6 +276,8 @@ export interface PortalSelfRegistrationExistingAccountEmailParams {
   orgName: string;
   partnerId: string | null;
   partnerName: string | null;
+  /** Who caused this send (#12249); picks the daily bucket. */
+  trigger: SendTrigger;
 }
 
 /**
@@ -259,6 +311,22 @@ export interface PortalDomainVerificationLostEmailParams {
   orgName: string;
   domain: string;
   reason: PortalDomainVerificationLostReason;
+}
+
+/**
+ * Portal registration W8 (#11385, plan D12): a directory deprovisioning run
+ * was held for the MSP's approval. Platform mail from Breeze to the partner's
+ * active admins. Counts only — it never names the people affected.
+ */
+export interface PortalDirectoryHeldEmailParams {
+  to: string | string[];
+  partnerName: string;
+  orgName: string;
+  source: 'entra' | 'google';
+  /** Distinct portal accounts the held run would act on. */
+  affected: number;
+  /** The org's Portal tab in the dashboard, or null when no dashboard URL is configured. */
+  portalTabUrl: string | null;
 }
 
 export interface VerificationEmailParams {
@@ -444,8 +512,19 @@ export class EmailService {
       purpose: params.purpose,
       partnerId: params.partnerId ?? null,
       partnerName: params.partnerName ?? null,
+      // A platform purpose returns before the bucket is read. A partner-lane
+      // caller that bypassed the type counts as internal (the cap still
+      // applies) and is logged, since internal is the bucket an outsider must
+      // never be able to spend.
+      trigger: params.trigger ?? missingTrigger(params.purpose),
       defaultFrom: this.defaultFrom,
     });
+
+    if (resolved.lane === 'held') {
+      throw new EmailSendHeldError({
+        reason: resolved.reason, partnerId: resolved.partnerId, purpose: params.purpose, retryAt: resolved.retryAt,
+      });
+    }
 
     if (resolved.lane === 'partner') {
       // Dynamic so a platform-lane send never loads the provider registry, the
@@ -516,6 +595,18 @@ export class EmailService {
    * declares a purpose, or the classification G5 depends on leaks away.
    */
   async deliverRaw(message: RawEmailMessage): Promise<void> {
+    // Exactly one breeze_email_send_total sample per call; the error is
+    // rethrown untouched.
+    try {
+      await this.sendViaProvider(message);
+    } catch (err) {
+      recordEmailSendFailure('platform', this.provider, err instanceof EmailTransportError ? err.providerErrorName : undefined);
+      throw err;
+    }
+    recordEmailSendSuccess('platform', this.provider);
+  }
+
+  private async sendViaProvider(message: RawEmailMessage): Promise<void> {
     const { to, cc, subject, html, text, from, replyTo, headers, attachments } = message;
     const sender = from;
 
@@ -524,7 +615,7 @@ export class EmailService {
         throw new Error('Resend transport is not initialized');
       }
 
-      const { error } = await this.resend.emails.send({
+      const { error, headers: responseHeaders } = await this.resend.emails.send({
         from: sender,
         to,
         cc,
@@ -539,6 +630,8 @@ export class EmailService {
           contentType: a.contentType
         }))
       });
+      // Error responses carry it too, which is when it matters most.
+      recordResendQuotaHeaders(responseHeaders);
       if (error) {
         // Text unchanged; the SDK's own name/statusCode now ride along so the
         // partner lane can classify without regex-matching prose.
@@ -557,12 +650,10 @@ export class EmailService {
         throw new Error('Mailgun config is not initialized');
       }
 
-      // `cc` is deliberately NOT forwarded: sendViaMailgun supports it, this
-      // call has never passed it, and W01 is byte-identical by construction.
-      // Fixing it is its own issue (plan index amendment 6).
       await sendViaMailgun(this.mailgunConfig, {
         from: sender,
         to,
+        cc,
         subject,
         html,
         text,
@@ -631,6 +722,7 @@ export class EmailService {
         html: template.html,
         text: template.text,
         purpose: 'portal.password_reset',
+        trigger: params.trigger,
         partnerId: params.partnerId,
         partnerName: params.partnerName ?? null,
       });
@@ -719,6 +811,7 @@ export class EmailService {
       html: template.html,
       text: template.text,
       purpose: 'portal.invite',
+      trigger: params.trigger,
       partnerId: params.partnerId,
       partnerName: params.partnerName ?? null,
     });
@@ -732,6 +825,7 @@ export class EmailService {
       html: template.html,
       text: template.text,
       purpose: 'portal.access_request.approved',
+      trigger: params.trigger,
       partnerId: params.partnerId,
       partnerName: params.partnerName ?? null,
     });
@@ -745,6 +839,7 @@ export class EmailService {
       html: template.html,
       text: template.text,
       purpose: 'portal.access_request.declined',
+      trigger: params.trigger,
       partnerId: params.partnerId,
       partnerName: params.partnerName ?? null,
     });
@@ -758,6 +853,7 @@ export class EmailService {
       html: template.html,
       text: template.text,
       purpose: 'portal.self_registration.verify',
+      trigger: params.trigger,
       partnerId: params.partnerId,
       partnerName: params.partnerName,
     });
@@ -771,6 +867,7 @@ export class EmailService {
       html: template.html,
       text: template.text,
       purpose: 'portal.self_registration.existing_account',
+      trigger: params.trigger,
       partnerId: params.partnerId,
       partnerName: params.partnerName,
     });
@@ -795,6 +892,17 @@ export class EmailService {
       html: template.html,
       text: template.text,
       purpose: 'partner.portal_domain_verification.lost',
+    });
+  }
+
+  async sendPortalDirectoryHeld(params: PortalDirectoryHeldEmailParams): Promise<void> {
+    const template = buildPortalDirectoryHeldTemplate(params);
+    await this.sendEmail({
+      to: params.to,
+      subject: template.subject,
+      html: template.html,
+      text: template.text,
+      purpose: 'partner.portal_directory.held',
     });
   }
 }
@@ -1268,7 +1376,7 @@ function buildPasswordResetTemplate(params: PasswordResetEmailParams): EmailTemp
  * The subject never changes. A partner's custom button label was written for
  * the password button, so it never relabels an SSO one.
  */
-export function buildPortalInviteTemplate(params: PortalInviteEmailParams): EmailTemplate {
+export function buildPortalInviteTemplate(params: Omit<PortalInviteEmailParams, 'trigger'>): EmailTemplate {
   const orgName = params.orgName?.trim();
   const inviter = params.inviterName?.trim();
   const customMessage = params.message?.trim();
@@ -1333,7 +1441,7 @@ export function buildPortalInviteTemplate(params: PortalInviteEmailParams): Emai
  * support footer: the platform support address is not the customer's IT
  * provider.
  */
-export function buildPortalAccessApprovedTemplate(params: PortalAccessApprovedEmailParams): EmailTemplate {
+export function buildPortalAccessApprovedTemplate(params: Omit<PortalAccessApprovedEmailParams, 'trigger'>): EmailTemplate {
   const orgName = params.orgName?.trim();
   const subject = orgName ? `You can now sign in to the ${orgName} portal` : 'You can now sign in to your portal';
   const lead = orgName
@@ -1358,7 +1466,7 @@ export function buildPortalAccessApprovedTemplate(params: PortalAccessApprovedEm
  * address is the requester's. No requester-typed text; `orgName` comes from
  * the org row.
  */
-export function buildPortalSelfRegistrationLinkTemplate(params: PortalSelfRegistrationLinkEmailParams): EmailTemplate {
+export function buildPortalSelfRegistrationLinkTemplate(params: Omit<PortalSelfRegistrationLinkEmailParams, 'trigger'>): EmailTemplate {
   const orgName = params.orgName.trim();
   const subject = `Confirm your request for access to ${orgName}'s portal`;
   const lead = `Someone, hopefully you, asked for access to ${orgName}'s customer portal with this address. Confirm within 30 minutes:`;
@@ -1379,10 +1487,10 @@ export function buildPortalSelfRegistrationLinkTemplate(params: PortalSelfRegist
 }
 
 /** Self-registration for an address that already has a portal account (W6 #11383). */
-export function buildPortalSelfRegistrationExistingAccountTemplate(params: PortalSelfRegistrationExistingAccountEmailParams): EmailTemplate {
+export function buildPortalSelfRegistrationExistingAccountTemplate(params: Omit<PortalSelfRegistrationExistingAccountEmailParams, 'trigger'>): EmailTemplate {
   const orgName = params.orgName.trim();
   const subject = `You already have an account for ${orgName}'s portal`;
-  const lead = `You already have an account for ${orgName}'s customer portal. Sign in with your password or with Microsoft. If you can't sign in, contact your IT provider.`;
+  const lead = `You already have an account for ${orgName}'s customer portal. Sign in, or reset your password if you have forgotten it. If you can't sign in, contact your IT provider.`;
   const html = renderLayout({
     title: subject,
     preheader: lead,
@@ -1399,7 +1507,7 @@ export function buildPortalSelfRegistrationExistingAccountTemplate(params: Porta
 }
 
 /** Portal access request declined (W3 #11380, spec §5.10): neutral, no link. */
-export function buildPortalAccessDeclinedTemplate(params: PortalAccessDeclinedEmailParams): EmailTemplate {
+export function buildPortalAccessDeclinedTemplate(params: Omit<PortalAccessDeclinedEmailParams, 'trigger'>): EmailTemplate {
   const orgName = params.orgName?.trim();
   const subject = 'Your portal access request';
   const copy = orgName
@@ -1479,6 +1587,49 @@ export function buildPortalDomainVerificationLostTemplate(params: PortalDomainVe
     footer: supportFooter(undefined, 'Need help? Contact'),
   });
   const text = [lead, impact, why].join('\n');
+  return { subject, html, text };
+}
+
+const PORTAL_DIRECTORY_NAME: Record<PortalDirectoryHeldEmailParams['source'], string> = {
+  entra: 'Microsoft Entra',
+  google: 'Google Workspace',
+};
+
+/**
+ * Directory deprovisioning run held (portal registration W8 #11385, plan
+ * D8a/D12): sent once per held run, after commit, to the partner's active
+ * admins. Names the org, the directory and the count, and links to the org's
+ * Portal tab — never the people (the panel lists them to an authorized MSP
+ * user). Breeze-branded platform mail, same idiom as
+ * buildPortalDomainVerificationLostTemplate.
+ */
+export function buildPortalDirectoryHeldTemplate(params: PortalDirectoryHeldEmailParams): EmailTemplate {
+  const orgName = params.orgName.trim();
+  const directory = PORTAL_DIRECTORY_NAME[params.source];
+  const accounts = `${params.affected} portal account${params.affected === 1 ? '' : 's'}`;
+  const subject = `Portal sign-ins held for your review: ${orgName}`;
+  const lead = `${orgName}'s ${directory} directory reports ${accounts} whose people were disabled or removed there. Breeze has held these sign-in changes for your review instead of applying them.`;
+  const impact = 'Until your team applies or dismisses them, those people can still sign in to the customer portal.';
+  const where = params.portalTabUrl
+    ? 'Review them on the organization\'s Portal tab.'
+    : `Review them under Settings › Organizations › ${orgName} › Portal.`;
+  const why = `You're receiving this because you administer ${params.partnerName} in Breeze.`;
+  const html = renderLayout({
+    title: subject,
+    preheader: `${accounts} held for your review in ${orgName}.`,
+    heading: 'Portal sign-ins held for your review',
+    body: `
+      <p style="${BODY_PARA}">${escapeHtml(lead)}</p>
+      <p style="${BODY_PARA}">${escapeHtml(impact)}</p>
+      <p style="${BODY_PARA}">${escapeHtml(where)}</p>
+      ${params.portalTabUrl ? renderButton('Review held changes', params.portalTabUrl) : ''}
+      <p style="${MUTED_PARA}">${escapeHtml(why)}</p>
+    `,
+    footer: supportFooter(undefined, 'Need help? Contact'),
+  });
+  const text = [lead, impact, where, params.portalTabUrl ? `Review held changes: ${params.portalTabUrl}` : null, why]
+    .filter((line): line is string => line !== null)
+    .join('\n');
   return { subject, html, text };
 }
 

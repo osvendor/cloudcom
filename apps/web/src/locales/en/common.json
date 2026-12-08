@@ -32,6 +32,9 @@
     "networkMonitor": "Network",
     "jobs": "Jobs",
     "flows": "Flows",
+    "previewTag": "Preview",
+    "automations": "Automations",
+    "automationsSections": "Automations sections",
     "monitoring": "Monitoring",
     "networkDiscovery": "Network Discovery",
     "edr": "EDR",
@@ -803,6 +806,7 @@
         "devices": "Devices",
         "scripts": "Scripts",
         "alerts": "Alerts",
+        "pages": "Pages",
         "users": "Users",
         "settings": "Settings",
         "recent-devices": "Recent devices",
@@ -822,7 +826,9 @@
         "wispHome": "Open Wisp",
         "wispHomeDescription": "Go to your Wisp home"
       },
-      "numberHint": "{{mod}}1–9 to open"
+      "numberHint": "{{mod}}1–9 to open",
+      "thisCustomerOnly": "This customer only",
+      "partnerWide": "Partner-wide"
     },
     "notifications": {
       "title": "Notifications",
@@ -834,6 +840,8 @@
       "unread_other": "{{count}} unread",
       "markAllRead": "Mark all read",
       "markAllUnread": "Mark all unread",
+      "muteSound": "Mute approval sound",
+      "unmuteSound": "Unmute approval sound",
       "confirmClear": "Confirm clear",
       "clearAll": "Clear all",
       "loading": "Loading notifications…",
@@ -2412,6 +2420,8 @@
           "closed": "closed"
         },
         "viewInSource": "View in {{source}}",
+        "disconnectedIntegration": "Disconnected integration",
+        "disconnectedIntegrationTooltip": "Synced from an integration that is no longer connected",
         "promoteFromEdr": "Promote from the EDR view",
         "pagination": "Page {{page}} of {{totalPages}} ({{total}} total)",
         "previous": "Previous",
@@ -2470,6 +2480,7 @@
           "invalidTimeRange": "Start time must be before end time.",
           "searchFailed": "Failed to search logs",
           "saveFailed": "Failed to save query",
+          "savedQueriesFailed": "Could not load saved queries.",
           "noRowsExport": "No rows to export."
         },
         "savePrompt": "Name this saved query:",
@@ -2489,10 +2500,14 @@
         },
         "searchFleetLogs": "Search Fleet Logs",
         "saveQuery": "Save Query",
+        "savedQueries": "Saved queries",
+        "customSearch": "Custom search",
+        "usingSavedFilters": "This search uses the stored filters.",
         "exportCsv": "Export CSV",
         "resultsTitle": "Search Results",
         "loading": "Loading...",
         "resultsCount": "{{shown}} shown of {{total}} total",
+        "resultsCountWithoutTotal": "{{shown}} shown",
         "table": {
           "timestamp": "Timestamp",
           "level": "Level",
@@ -2502,6 +2517,7 @@
         "unknownSite": "Unknown site",
         "empty": "No logs matched the current filters.",
         "pageCount": "Page {{page}} of {{totalPages}}",
+        "currentPage": "Page {{page}}",
         "previous": "Previous"
       }
     },
@@ -2849,6 +2865,27 @@
         "admin": "Administration",
         "ai": "AI agents"
       }
+    },
+    "mcpToolListMode": {
+      "label": "MCP tool list",
+      "inherit": "Inherit (deployment default: {{mode}})",
+      "full": "Full",
+      "progressive": "Progressive",
+      "mixed": "Multiple values",
+      "effective": "Shown now: {{mode}} — {{source}}",
+      "effectiveUnsaved": "Will show: {{mode}} — {{source}}",
+      "sourceKey": "set on this key",
+      "sourceConnection": "set on this connection",
+      "sourceDeploymentDefault": "deployment default",
+      "hint": "Full lists every tool. Progressive lists a small core plus tool search, for clients that have no tool search of their own. It changes what is listed, never what is allowed.",
+      "perKey": "Set per key. Organizations cannot override it.",
+      "perConnection": "Set per connection. Organizations cannot override it.",
+      "allConnections": "Applies to all of your active connections to this app, across all partners.",
+      "mixedHelp": "Your connections to this app have different values. Choose one to apply to all of them.",
+      "save": "Save tool list",
+      "saving": "Saving…",
+      "saved": "MCP tool list saved",
+      "saveFailed": "Could not save the MCP tool list"
     }
   },
   "whatsNew": {

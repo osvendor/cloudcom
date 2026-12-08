@@ -24,7 +24,9 @@
       "publicTo": "Customer-visible reply to {{recipient}}",
       "publicNoRecipient": "Customer-visible reply (emails the requester)",
       "publicNoEmail": "Customer-visible reply (no requester email on file, so no email is sent)",
-      "internal": "Internal note (not visible to the customer)"
+      "internal": "Internal note (not visible to the customer)",
+      "editReplaces": "Replaces the text of an existing comment with:",
+      "deleteNotice": "An existing comment on this ticket will be deleted."
     },
     "memory": {
       "heading": "Wisp will remember",
@@ -59,6 +61,8 @@
     "expired": "This request expired before it could be decided.",
     "notSoleApprover": "Another approver is now required — you can no longer approve your own request.",
     "siteCeiling": "This approval grants organization-wide authority. Your access is limited to specific sites, so another approver needs to decide it.",
+    "mfaRequired": "Approving this action needs a second factor. Sign out and sign in again with your second factor, or approve it on the Approvals page with a code from your authenticator app.",
+    "codeRejected": "That code was not accepted. Each code works once, so wait for the next code from your authenticator app and try again.",
     "approverScopeRequired": "This approval affects every organization under the partner, so it needs a partner-level approver with access to all organizations.",
     "noApproverDevice": "Approving your own request requires Touch ID / Windows Hello.",
     "freshFactorRequired": "This check needs a fresh passkey confirmation (Touch ID, Windows Hello or a hardware key) made for this approval. Try again.",
@@ -85,6 +89,7 @@
   "aiChatMessages": {
     "title": "Breeze AI",
     "description": "Ask about your devices, alerts, metrics, or troubleshoot issues.",
+    "stopped": "Stopped",
     "unknownTool": "Unknown tool",
     "toolResult": "Tool result",
     "unattendedRelease": "Reviewed by the AI script reviewer and released without an approval card.",
@@ -534,6 +539,8 @@
     "createTicket": "Create ticket"
   },
   "scriptProposal": {
+    "unavailable": "This proposal is no longer available. It may have been decided, expired or belong to another organization.",
+    "loadFailed": "This proposal could not be loaded. Try again in a moment.",
     "title": "AI-authored script",
     "goal": "Goal",
     "expectedEffect": "Expected effect",
@@ -620,7 +627,12 @@
       "waitingForApprover": "Waiting for an approver"
     },
     "continue": "Continue",
-    "continueMessage": "Continue troubleshooting run {{runId}}."
+    "continueMessage": "Continue troubleshooting run {{runId}}.",
+    "chainStep": "Step {{step}} of this investigation",
+    "goal": "Goal: {{goal}}",
+    "findings": "Findings: {{count}}",
+    "findingsHigh": "({{count}} high)",
+    "files": "Files:"
   },
   "aiModelPicker": {
     "chooseModel": "Choose a model",
@@ -723,7 +735,14 @@
       "widening": "You can do more than this grant allows — refresh it to let Wisp keep up.",
       "refreshKeepsTerms": "This conversation keeps the previous grant terms. Start a new conversation to use the refreshed grant.",
       "startNewConversation": "Start a new conversation",
-      "dismissNote": "Dismiss"
+      "dismissNote": "Dismiss",
+      "menu": {
+        "label": "More actions",
+        "openHome": "Open Wisp home",
+        "settings": "Budget & check-ins…",
+        "refresh": "Refresh grant…",
+        "revoke": "Turn off Wisp…"
+      }
     },
     "settings": {
       "title": "Budget and check-in",
@@ -800,7 +819,14 @@
       "raise": "Raise today's budget",
       "atCeiling": "Today's budget is at your plan's limit.",
       "seePlans": "See plans",
-      "label": "Wisp spend today"
+      "label": "Wisp spend today",
+      "allAiMonth": "All AI this month: {{amount}}",
+      "allAiMessages": "{{formatted}} msgs",
+      "allAiMessages_one": "{{formatted}} msg",
+      "allAiMessages_other": "{{formatted}} msgs"
+    },
+    "notice": {
+      "creditsExhausted": "You're out of AI credits."
     },
     "pause": "Pause Wisp",
     "resume": "Resume",
@@ -917,8 +943,9 @@
       "close": "Close"
     },
     "sidebar": {
-      "openHome": "Open in Wisp",
-      "meetWisp": "Meet Wisp"
+      "meetWisp": "Meet Wisp",
+      "handedOff": "This conversation is open on the page.",
+      "handedOffAction": "Continue on the page"
     },
     "partnerSwitch": {
       "description": "Let technicians delegate work to Wisp. Turning it off pauses every running delegation at its next check and blocks new ones; nothing is deleted, and turning it back on resumes what it paused.",
@@ -946,6 +973,12 @@
       "runNow": "Run now",
       "runNowMessage": "Go ahead with the check-in",
       "scheduledAt": "Wisp will check back at {{time}}",
+      "waitingFor": {
+        "deviceOnline": "Waiting for the device to come online · gives up {{time}}",
+        "scriptFinished": "Waiting for the script to finish · gives up {{time}}",
+        "commandFinished": "Waiting for the command to finish · gives up {{time}}",
+        "runSettled": "Waiting for the run to finish · gives up {{time}}"
+      },
       "cancel": "Cancel check-in",
       "cancelled": "Check-in cancelled",
       "cancelFailed": "Could not cancel the check-in."
@@ -992,6 +1025,7 @@
         "queued": "Queued",
         "running": "Running",
         "awaiting_approval": "Awaiting approval",
+        "no_approvals_pending": "Nothing waiting on approval",
         "completed": "Completed",
         "failed": "Failed"
       }
@@ -1104,5 +1138,20 @@
       "partnerEnforced_one": "{{display}} conversation across your organizations is due for removal under this window; its messages will be removed in the next nightly run.",
       "partnerEnforced_other": "{{display}} conversations across your organizations are due for removal under this window; their messages will be removed in the next nightly run."
     }
+  },
+  "aiErrorBanner": {
+    "timedOut": "This response timed out",
+    "disconnected": "The connection was interrupted before the response finished.",
+    "tryAgain": "Try again",
+    "conversationGone": "This conversation is no longer available. Start a new chat to continue."
+  },
+  "aiNotifications": {
+    "responseReady": "Response ready",
+    "needsApproval": "Needs your approval",
+    "needsInput": "Needs your input",
+    "failed": "Response failed",
+    "enable": "Notify me when a response is ready",
+    "disable": "Turn off Breeze AI notifications",
+    "blocked": "Notifications are blocked for this site. Allow them in your browser settings."
   }
 }

@@ -10,7 +10,8 @@ import { AI_AGENT_RUN_STATUSES, CATALOG_TAB_KEYS, TOPOLOGY_INTERFACE_METRIC_SERI
 import { GENERATE_REPORT_TYPES } from './aiReportTypes';
 import { z } from 'zod';
 import { fixProblemSchema } from './fixMemory/problemSignature';
-import { tool, createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk';
+import { tool } from '@anthropic-ai/claude-agent-sdk';
+import { createArgCheckedSdkMcpServer } from './aiSdkToolArgGuard';
 import type { AuthContext } from '../middleware/auth';
 import { dbAccessContextFromAuth } from '../middleware/auth';
 import { db, withDbAccessContext, runOutsideDbContext } from '../db';
@@ -18,6 +19,7 @@ import type { DbAccessContext } from '../db';
 import { eq } from 'drizzle-orm';
 import { executeTool, aiTools, toolManagesDbContext, getAllRegisteredToolNames, getToolAlwaysLoad, getToolDomain, getToolSearchHint, compactDescriptionFor, type ExecuteToolOptions } from './aiTools';
 import type { ToolExposure } from './aiModels/toolExposure';
+import type { ToolExamplesMode } from './aiToolExamples';
 import { isTopologyAiToolName, loadTopologyAiPreconditions, withTopologyAiPreconditions, type TopologyToolBinding } from './topology/aiToolGate';
 import { WORKSPACE_MCP_SHAPES } from './workspace/workspaceTools';
 import type { CaptureScope } from './artifacts/toolResultCapture';
@@ -47,6 +49,7 @@ import { getToolTimeout, withToolTimeout } from './toolTimeouts';
 import { aiRunContextInputShape } from './scriptRunRequest';
 import { cancelCheckInShape, configPolicyOwnerShape, createWatchShape, deliveryToolShape, launchSpecialistShapeFor, diagnosticAccessShapes, executeCommandShape, linkEntityShape, listCheckInsShape, listConcernsShape, listLinksShape, raiseConcernShape, scheduleCheckInShape, recallShape, rememberShape, resolveConcernShape, setDeviceContextShape, snoozeConcernShape, ticketRoutingManageShape, iocHuntShape, toolInputSchemas, PARTNER_SETTINGS_INHERITANCE_BUCKETS, PARTNER_SETTINGS_INHERITANCE_MAX_LIMIT } from './aiToolSchemas';
 import { sendEndpointMessageShape } from './aiToolSchemasMessaging';
+import { EXPORT_DATASETS, EXPORT_DATASET_PARAM_DESCRIPTION, EXPORT_FILTERS_PARAM_DESCRIPTION } from './aiToolsExportDatasetNames';
 import { pax8ToolSchemas } from './aiToolSchemasPax8';
 import { orgAdminToolSchemas } from './aiToolSchemasOrgAdmin';
 import { orgAdminWriteToolSchemas } from './aiToolSchemasOrgAdminWrites';
@@ -56,6 +59,7 @@ import { fleetDesignToolSchemas } from './aiToolSchemasFleetDesigns';
 import { TOOL_SDK_INPUT_SHAPES } from './aiToolSchemasBackup';
 import { aiScriptAuthoringEnabled, aiWorkspaceEnabled, flowsEnabled, wispEnabled } from '../config/env';
 import { keysetZodShape, pageZodShape } from './aiToolPagination';
+import { FLEET_SAMPLE_PAGE, fleetFilterZodShape } from './fleetFilter';
 import { fleetHealthActionShape } from './aiToolSchemasAlertTriage';
 import { captureException, captureMessage } from './sentry';
 import { postToolUseForCall, sdkToolUseIdFromExtra } from './aiToolUseCorrelation';
@@ -1059,7 +1063,7 @@ const TOPOLOGY_PROPOSAL_TOOL = 'diagnose_connectivity';
 
 /**
  * The SDK Zod shape IS the validated shape: derived from `toolInputSchemas`
- * so the model is never told a key `validateToolInput` strips (W01-D7,
+ * so the model is never told a key `validateToolInput` refuses (W01-D7,
  * spec 2026-09-23). Declarations themselves stay literal `tool(` calls with
  * a quoted name rather than a `.map()` loop: `aiAgentSdkTools.mcpCoverage.test.ts`
  * greps the source text for each quoted name, and a loop would silently empty
@@ -1279,7 +1283,15 @@ function makeToolHandler(
         ? {
           orgId: captureSession.orgId,
           sessionId: captureSession.breezeSessionId,
-          ...(captureSession.wispGrant ? { wispThreadId: captureSession.wispGrant.threadId } : {}),
+          ...(captureSession.wispGrant
+            ? {
+              wispThreadId: captureSession.wispGrant.threadId,
+              // #11845: the grant pin from the ai_sessions row (trusted
+              // session context, never tool input) for read_artifact's
+              // analysis-output arm.
+              wispGrant: { grantId: captureSession.wispGrant.grantId, revisionId: captureSession.wispGrant.revisionId },
+            }
+            : {}),
         }
         : undefined;
       // An absent member means no KEY at all, and an empty bag means no FOURTH
@@ -2592,6 +2604,7 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
       {
         query: z.string().min(1).max(500),
         section: z.enum(['getting-started', 'deploy', 'agents', 'security', 'features', 'monitoring', 'reference']).optional(),
+        limit: z.number().int().min(1).max(5).optional().describe('Max pages (default 5, max 5)'),
       },
       makeHandler('search_documentation')
     ),
@@ -3153,7 +3166,7 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
     tool(
       'get_fleet_device_stats',
       registryDescription('get_fleet_device_stats'),
-      { orgId: uuid.optional() },
+      { orgId: uuid.optional(), ...fleetFilterZodShape(), ...pageZodShape(FLEET_SAMPLE_PAGE.defaultLimit, FLEET_SAMPLE_PAGE.maxLimit) },
       makeHandler('get_fleet_device_stats')
     ),
 
@@ -3175,9 +3188,8 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
 
     // Zod shapes below mirror `toolInputSchemas.get_fleet_findings` /
     // `.analyze_fleet_metrics` (aiToolSchemas.ts) key-for-key — the gate
-    // strips unknown keys silently, so a shape that drifts from the enforced
-    // schema makes the model's argument vanish and the tool answer with
-    // defaults.
+    // refuses unknown keys (#11861), so a shape that drifts from the enforced
+    // schema makes the model's call fail with an unknown-argument error.
     tool(
       'get_fleet_findings',
       registryDescription('get_fleet_findings'),
@@ -3433,6 +3445,7 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
       {
         status: z.enum(['open', 'patched', 'mitigated', 'accepted', 'all']).optional(),
         severity: z.enum(['critical', 'high', 'medium', 'low']).optional(),
+        ...pageZodShape(20, 100),
       },
       makeHandler('get_vulnerability_report')
     ),
@@ -3697,25 +3710,7 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
     tool(
       'search_logs',
       registryDescription('search_logs'),
-      {
-        query: z.string().max(500).optional(),
-        timeRange: z.object({
-          start: z.string().datetime({ offset: true }),
-          end: z.string().datetime({ offset: true }),
-        }).optional(),
-        level: z.array(z.enum(['info', 'warning', 'error', 'critical'])).max(4).optional(),
-        category: z.array(z.enum(['security', 'hardware', 'application', 'system'])).max(4).optional(),
-        source: z.string().max(255).optional(),
-        deviceIds: z.array(uuid).max(500).optional(),
-        siteIds: z.array(uuid).max(500).optional(),
-        limit: z.number().int().min(1).max(500).optional(),
-        offset: z.number().int().min(0).optional(),
-        cursor: z.string().max(1024).optional(),
-        countMode: z.enum(['exact', 'estimated', 'none']).optional(),
-        sortBy: z.enum(['timestamp', 'level', 'device']).optional(),
-        sortOrder: z.enum(['asc', 'desc']).optional(),
-        includeFullMessage: z.boolean().optional(),
-      },
+      inputShape('search_logs'),
       makeHandler('search_logs')
     ),
 
@@ -3723,9 +3718,9 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
       'export_dataset',
       registryDescription('export_dataset'),
       {
-        dataset: z.enum(['event_logs', 'agent_logs', 'device_inventory', 'software_inventory', 'metrics', 'vulnerabilities', 'custom_fields']),
+        dataset: z.enum(EXPORT_DATASETS).describe(EXPORT_DATASET_PARAM_DESCRIPTION),
         format: z.enum(['jsonl', 'csv']).optional(),
-        filters: z.record(z.string(), z.unknown()).optional(),
+        filters: z.record(z.string(), z.unknown()).optional().describe(EXPORT_FILTERS_PARAM_DESCRIPTION),
         deviceIds: z.array(z.string()).optional(),
         siteId: z.string().optional(),
         maxRows: z.number().optional(),
@@ -5498,7 +5493,7 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
     // the aiTools* modules keep the canonical copy served to external MCP.
     // Input shapes mirror toolInputSchemas (aiToolSchemas.ts) exactly — that is
     // the gate executeTool validates against, and a key the model is told to
-    // send but Zod does not know is stripped silently.
+    // send but Zod does not know is refused as an unknown argument (#11861).
 
     tool(
       'list_invoices',
@@ -5616,6 +5611,8 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
         orgId: uuid,
         category: z.enum(['baseline', 'runbook', 'policy', 'evidence', 'report', 'export', 'other']).optional(),
         includeSuperseded: z.boolean().optional(),
+        includeDetails: z.boolean().optional(),
+        ...pageZodShape(15, 100),
       },
       makeHandler('list_org_documents')
     ),
@@ -5720,7 +5717,7 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
     tool(
       'list_deliverable_templates',
       registryDescription('list_deliverable_templates'),
-      { orgId: uuid.optional() },
+      { orgId: uuid.optional(), includeDetails: z.boolean().optional(), ...pageZodShape(4, 50) },
       makeHandler('list_deliverable_templates')
     ),
 
@@ -6165,7 +6162,7 @@ export function attachRegistryMeta(def: SdkTool): SdkTool {
  * watching API logs, not a Sentry inbox, to catch it there.
  */
 export function createBreezeMcpServer(...args: Parameters<typeof breezeServerTools>) {
-  return createSdkMcpServer({
+  return createArgCheckedSdkMcpServer({
     name: 'breeze',
     version: '1.0.0',
     tools: breezeServerTools(...args),
@@ -6205,6 +6202,11 @@ export function breezeServerTools(
      * none, changes nothing.
      */
     toolExposure?: Pick<ToolExposure, 'names' | 'promptMode'> & Partial<Pick<ToolExposure, 'extraToolNames'>>;
+    /**
+     * #12421: input-example bridge mode. Accepted and ignored until W03 gives
+     * it behaviour; descriptions stay byte-identical for every value.
+     */
+    toolExamples?: ToolExamplesMode;
   },
 ) {
   // #11004: the static declarations come from the per-process template; only

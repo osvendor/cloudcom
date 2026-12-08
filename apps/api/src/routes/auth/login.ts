@@ -43,7 +43,7 @@ import {
   type UserSessionIdentity,
 } from '../../services';
 import { advanceUserEpochs } from '../../services/authLifecycle';
-import { mfaSrcFor } from '../../services/mfaAssuranceSource';
+import { resolveNoFactorSessionMfa } from '../../services/mfaAssuranceSource';
 import { performOrdinaryTerminalLogout } from '../../services/terminalLogout';
 import { getEmailService } from '../../services/email';
 import { createHash } from 'crypto';
@@ -66,7 +66,9 @@ import {
   isTokenRevokedForUser,
   revokeCurrentRefreshTokenJti,
   resolveCurrentUserTokenContext,
+  resolveSessionTokenContextForRefresh,
   NoTenantMembershipError,
+  SessionTenantAxisError,
   auditUserLoginFailure,
   auditLogin,
   userRequiresSetup,
@@ -654,8 +656,14 @@ loginRoutes.post('/login', cfAccessLoginMiddleware, zValidator('json', loginSche
   // middleware exempt paths (/auth/mfa/*, /users/me) still admit the enrollment
   // flow; every other route 428s until they enroll.
   const policy = await getEffectiveMfaPolicy({ scope, userId: user.id, orgId, partnerId });
-  const mfaEnrollmentRequired = ENABLE_2FA && !user.mfaEnabled && policy.required;
-  const mfaSatisfied = !ENABLE_2FA || (!user.mfaEnabled && !policy.required);
+  // Shared with accept-invite and registration auto-login (#11854), so every
+  // no-factor mint records the same state for the same user and policy.
+  const sessionMfa = resolveNoFactorSessionMfa({
+    twoFactorEnabled: ENABLE_2FA,
+    userMfaEnabled: user.mfaEnabled === true,
+    policyRequired: policy.required,
+  });
+  const mfaEnrollmentRequired = sessionMfa.mfaEnrollmentRequired;
 
   // Task 7: mint a fresh refresh-token family for this login. The family id
   // is embedded in the refresh token's `fam` claim and tracked in
@@ -675,10 +683,10 @@ loginRoutes.post('/login', cfAccessLoginMiddleware, zValidator('json', loginSche
     orgId,
     partnerId,
     scope,
-    mfa: mfaSatisfied,
+    mfa: sessionMfa.mfa,
     // The enrolled branch returned early above, so anyone minting here proved
     // no factor: `mfa: true` here is policy-admitted, never factor-earned.
-    mfaSrc: mfaSrcFor(mfaSatisfied, 'policy'),
+    mfaSrc: sessionMfa.mfaSrc,
     // SR-001: bind the token to the mobile install id when the client sends
     // it. Web/SSO clients don't send the header → mdid stays absent → no
     // behaviour change for them.
@@ -1065,13 +1073,56 @@ loginRoutes.post('/refresh', async (c) => {
     return c.json({ error: 'Invalid refresh token' }, 401);
   }
 
+  // A refresh re-issues the session's own tenant scope: the scope and tenant
+  // come from the signed refresh token, and the membership on that exact axis
+  // is re-validated. It never re-picks an axis the way a fresh sign-in does,
+  // so an organization session stays on its org even when the user also holds
+  // a partner (or another org's) membership.
   let context;
   try {
-    context = await resolveCurrentUserTokenContext(user.id);
+    context = await resolveSessionTokenContextForRefresh(user.id, {
+      scope: payload.scope,
+      orgId: payload.orgId,
+      partnerId: payload.partnerId,
+    });
   } catch (err) {
-    // A membership-less / non-admin user (membership revoked mid-session) must
-    // not be able to refresh into a system-scope token. Fail closed. (sec review #2)
-    if (!(err instanceof TenantInactiveError) && !(err instanceof NoTenantMembershipError)) throw err;
+    if (err instanceof TenantInactiveError) {
+      recordFailedLogin('refresh_tenant_inactive');
+      clearRefreshTokenCookie(c);
+      return c.json({ error: 'Invalid refresh token' }, 401);
+    }
+    // The session's own tenant axis no longer holds: the membership it was
+    // minted on is gone, or a system session's user is no longer a
+    // membership-less platform admin. End the session: falling back to another
+    // membership would hand out a scope this sign-in never established.
+    // (sec review #2 covers the membership-less case.)
+    if (!(err instanceof SessionTenantAxisError) && !(err instanceof NoTenantMembershipError)) throw err;
+    const familyRevocation = await revokeFamily(familyId, 'tenant-axis-lost');
+    if (familyRevocation.database !== 'confirmed') {
+      console.error('[auth] Refresh refused for a lost tenant axis; durable family revocation unconfirmed', {
+        familyId,
+        ...familyRevocation,
+      });
+    }
+    recordFailedLogin('refresh_tenant_axis_lost');
+    createAuditLogAsync({
+      actorType: 'user',
+      actorId: user.id,
+      actorEmail: user.email,
+      action: 'auth.refresh.tenant_axis_lost',
+      resourceType: 'refresh_token_family',
+      resourceId: familyId,
+      details: {
+        mintedScope: typeof payload.scope === 'string' ? payload.scope : null,
+        reason: err instanceof SessionTenantAxisError
+          ? err.message
+          : 'System session user is no longer a platform admin',
+        familyRevocation,
+      },
+      ipAddress: getClientIP(c),
+      userAgent: c.req.header('user-agent'),
+      result: 'denied',
+    });
     clearRefreshTokenCookie(c);
     return c.json({ error: 'Invalid refresh token' }, 401);
   }

@@ -86,7 +86,8 @@
     "checklistProgress": "{{done}}/{{total}} passaggi",
     "checklistTitle": "Checklist: {{done}} passaggi su {{total}} completati",
     "merged": "Unito",
-    "ageTitle": "Aperto {{created}} · Aggiornato {{updated}}"
+    "ageTitle": "Aperto {{created}} · Aggiornato {{updated}}",
+    "imported": "Importato"
   },
   "ticketArchivedList": {
     "emptyTitle": "Nessun ticket archiviato.",
@@ -378,6 +379,7 @@
       "triage": "Ordine di triage",
       "newest": "Prima i più recenti",
       "oldest": "Prima i meno recenti",
+      "updated": "Aggiornati di recente",
       "due": "Data di scadenza"
     },
     "priority": {
@@ -445,7 +447,9 @@
         "paused": "SLA in pausa, {{relative}} rimanenti",
         "breached": "SLA violato"
       }
-    }
+    },
+    "importTickets": "Importa ticket",
+    "importedOnly": "Solo importati"
   },
   "ticketWorkbench": {
     "notFound": "Ticket non trovato. Potrebbe essere stato eliminato oppure potresti non avere accesso.",
@@ -520,9 +524,17 @@
       "pickerLabel": "Ticket di destinazione",
       "searchPlaceholder": "Cerca per numero o oggetto",
       "pickerHint": "Sono elencati solo i ticket aperti di questa organizzazione, dal più vecchio.",
+      "pickerHintAll": "Sono elencati i ticket aperti, risolti e chiusi di questa organizzazione, dal più vecchio.",
+      "includeClosed": "Includi ticket risolti e chiusi",
+      "reopenFirst": "{{number}} è chiuso. Riaprilo prima di unire al suo interno, così le risposte restano associate correttamente.",
+      "reopen": "Riapri {{number}}",
+      "reopening": "Riapertura…",
+      "reopened": "{{number}} è stato riaperto.",
+      "reopenFailed": "Impossibile riaprire il ticket.",
       "loading": "Caricamento dei ticket…",
       "candidatesFailed": "Impossibile caricare i ticket. Chiudi la finestra e riprova.",
       "noCandidates": "Nessun altro ticket aperto in questa organizzazione.",
+      "noCandidatesAll": "Nessun altro ticket in questa organizzazione.",
       "previewLoading": "Verifica dell’unione…",
       "previewFailed": "Impossibile verificare questa unione. Seleziona di nuovo il ticket per riprovare.",
       "side": {

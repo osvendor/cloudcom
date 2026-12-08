@@ -110,6 +110,235 @@ The reference configuration and CI now use Redis 8.x (`redis:8-alpine`) instead 
 
 Redis 7 may not be able to read data files written by Redis 8, so restore the backup if you need to roll back. See [Production Deployment](/deploy/production/) for the supported versions.
 
+## PostgreSQL 16 to 18
+
+Adapted from a runbook contributed by @TheMoroney in [#10977](https://github.com/LanternOps/breeze/issues/10977), tested on a long-lived production install.
+
+Breeze is tested on PostgreSQL 16, 17 and 18 (see [Supported PostgreSQL versions](/deploy/production/#supported-postgresql-versions)); the default stays 16. This procedure moves the bundled `postgres` service from 16 to 18 by dump and restore into a **second Docker volume**. The 16 volume is never written to, so it stays your rollback until you delete it. The same steps work for 16 to 17 with a `pg17` image.
+
+**Why dump and restore, not `pg_upgrade`:**
+
+- The 18 image is built on a newer Debian release with a newer glibc, so text collations can sort differently. A restore rebuilds every index under the new collation.
+- Postgres 18 `initdb` turns on data checksums by default. A 16 cluster usually has none, and `pg_upgrade` requires both to match.
+- The old volume stays untouched as the rollback.
+
+**Before you start:**
+
+- Your `docker-compose.yml` must come from a release that has `PGDATA` and `POSTGRES_DATA_VOLUME` on the `postgres` service: `grep -n 'POSTGRES_DATA_VOLUME' docker-compose.yml` prints a line. If it prints nothing, merge the [Compose file changes](#v01300--postgresql-data-directory-pinned-and-a-second-data-volume) first.
+- Free disk of at least 1.5 times the database size (the dump plus the new cluster).
+- Copies of `.env` and your Compose files kept off the host.
+- Run the long steps (dump, restore) under `nohup`, `tmux` or `screen`, so a dropped SSH session does not kill them.
+- Afterwards, the host `pg_dump` and `pg_restore` that `scripts/backup.sh` and `scripts/restore.sh` use must be version 18 or newer. A `pg_dump` older than the server refuses to dump it.
+- If you installed the boot service (`breeze-rmm.service` by default), do not reboot the host during the procedure. The service starts every container on boot.
+- This procedure is for the bundled `postgres` service on Docker volumes. For the [local `./data` storage mode](#local-data-storage-mode) or a managed database, see below.
+
+Run every command from the directory that holds `docker-compose.yml` and `.env`. `dc` stands for the Compose command your installation uses. `guided-setup.sh` and its boot service use exactly this form:
+
+```bash
+dc() { docker compose -f docker-compose.yml --env-file .env "$@"; }
+# Add every other -f file you normally deploy with, in the same order.
+env | grep -E '^POSTGRES_(IMAGE_REF|DATA_VOLUME)=' && echo 'STOP: unset these first'
+```
+
+The last line must print nothing. Compose prefers a variable exported in your shell over `.env`, so an exported `POSTGRES_IMAGE_REF` or `POSTGRES_DATA_VOLUME` would make your session start a different database than the next reboot.
+
+<Steps>
+
+1. **Record where you are**
+
+   ```bash
+   dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SHOW server_version" -c "SHOW data_directory"'
+   grep '^POSTGRES_DATA_VOLUME=' .env || echo 'unset: postgres_data is active'
+   docker volume ls --format '{{.Name}}' | grep -E '_postgres_data(_alt)?$'
+   ```
+
+   Expect `16.x` and `/var/lib/postgresql/data`. With `POSTGRES_DATA_VOLUME` unset or `postgres_data`, the active volume is `<project>_postgres_data` and you will restore into `<project>_postgres_data_alt`. If it is already `postgres_data_alt`, swap the two names everywhere below. `<project>` is `COMPOSE_PROJECT_NAME` from `.env` (`breeze` by default).
+
+   The target volume must not exist yet, or must be empty. If it exists, list it with `docker run --rm -v <project>_postgres_data_alt:/v:ro alpine ls -A /v` and stop if it holds anything.
+
+2. **Stop everything that writes to the database**
+
+   ```bash
+   dc stop api
+   dc --profile worker-split stop worker   # only if you run the separate worker
+   ```
+
+   Leave `postgres` and `redis` running. Agents keep running on the devices and reconnect when the API is back.
+
+3. **Dump the database and count its rows**
+
+   ```bash
+   mkdir -m 700 pg-upgrade
+   dc exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > pg-upgrade/breeze.dump
+   echo "pg_dump exit: $?"
+   dc exec -T postgres pg_restore --list < pg-upgrade/breeze.dump | tail -n 3
+   ```
+
+   `pg_dump exit` must be `0`, and `pg_restore --list` must print table-of-contents lines, not an error. Then record the row count of every table, while nothing is writing:
+
+   ```bash
+   cat > pg-upgrade/count.sql <<'SQL'
+   SELECT format('%I.%I', table_schema, table_name) || ' ' ||
+          (xpath('/row/c/text()', query_to_xml(
+             format('SELECT count(*) AS c FROM %I.%I', table_schema, table_name),
+             false, true, '')))[1]::text
+   FROM information_schema.tables
+   WHERE table_type = 'BASE TABLE'
+     AND table_schema NOT IN ('pg_catalog', 'information_schema')
+   ORDER BY table_schema COLLATE "C", table_name COLLATE "C";
+   SQL
+   dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -v ON_ERROR_STOP=1' < pg-upgrade/count.sql > pg-upgrade/counts-16.txt \
+     && test -s pg-upgrade/counts-16.txt && wc -l pg-upgrade/counts-16.txt
+   ```
+
+   It must print a line count (one line per table). No output means the count failed: stop and fix it before going on.
+
+4. **Save the cluster roles**
+
+   Roles are not part of a single-database dump. Breeze needs `breeze_app`, `breeze_audit_admin` and `breeze_search` (see [Restoring into a new Postgres cluster](/security/backup/#restoring-into-a-new-postgres-cluster)).
+
+   ```bash
+   (umask 077; dc exec -T postgres sh -c 'pg_dumpall -U "$POSTGRES_USER" --globals-only' > pg-upgrade/globals.sql)
+   ```
+
+   <Aside type="caution">
+     `globals.sql` holds every role's password hash. Keep it private and delete it as soon as step 7 is done.
+   </Aside>
+
+5. **Point `postgres` at the new volume and the 18 image**
+
+   ```bash
+   dc stop postgres
+   ```
+
+   Edit `.env` and change both lines **together**:
+
+   ```bash
+   POSTGRES_IMAGE_REF=pgvector/pgvector:pg18@sha256:<reviewed digest>
+   POSTGRES_DATA_VOLUME=postgres_data_alt
+   ```
+
+   Keep the old `POSTGRES_IMAGE_REF` value somewhere: it is half of the rollback. Use a digest you have reviewed (`docker buildx imagetools inspect pgvector/pgvector:pg18` lists it). Any other volume name in `POSTGRES_DATA_VOLUME` makes `docker compose` fail, which is deliberate. Never set it to a path: Compose would bind-mount that host directory instead.
+
+6. **Start Postgres 18 and confirm it is on the new volume**
+
+   ```bash
+   dc up -d postgres
+   until dc ps postgres | grep -q '(healthy)'; do sleep 2; done
+   docker inspect "$(dc ps -q postgres)" --format '{{range .Mounts}}{{.Name}} -> {{.Destination}}{{println}}{{end}}'
+   dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SHOW server_version" -c "SHOW data_directory"'
+   ```
+
+   Expect `<project>_postgres_data_alt -> /var/lib/postgresql/data`, `18.x` and `/var/lib/postgresql/data`. The 18 image also attaches an anonymous volume at `/var/lib/postgresql`. It holds no data.
+
+7. **Load the roles**
+
+   ```bash
+   dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d postgres -q' < pg-upgrade/globals.sql \
+     && rm -f pg-upgrade/globals.sql
+   ```
+
+   One error is expected: `role "<POSTGRES_USER>" already exists`, because the new cluster created it on first start. The `ALTER ROLE` lines after it still apply. `psql` still exits 0 for it, so `globals.sql` is deleted only once the roles loaded. If the file is still there, `psql` could not connect: wait for Postgres and run the step again.
+
+8. **Restore the dump**
+
+   ```bash
+   dc exec -T postgres sh -c 'pg_restore -v -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < pg-upgrade/breeze.dump 2> pg-upgrade/restore.log
+   echo "pg_restore exit: $?"
+   grep -E '^pg_restore: (error|warning)' pg-upgrade/restore.log
+   ```
+
+   `pg_restore exit` must be `0`, and the `grep` must print nothing. An empty error file is not proof on its own: the exit status is. Any `role "..." does not exist` error means step 7 did not load the roles. Do not start the API. Recreate the empty volume and repeat from step 6.
+
+9. **Refresh planner statistics**
+
+   ```bash
+   dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c ANALYZE'
+   ```
+
+10. **Verify before anything writes**
+
+    ```bash
+    dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At' <<'SQL'
+    SHOW server_version;
+    SELECT extname || ' ' || extversion FROM pg_extension ORDER BY 1;
+    SELECT 'invalid index: ' || indexrelid::regclass FROM pg_index WHERE NOT indisvalid;
+    SQL
+    dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -v ON_ERROR_STOP=1' < pg-upgrade/count.sql > pg-upgrade/counts-18.txt \
+      && test -s pg-upgrade/counts-18.txt \
+      && diff pg-upgrade/counts-16.txt pg-upgrade/counts-18.txt && echo 'row counts identical'
+    ```
+
+    Expect `18.x`, `pg_trgm` (and `vector` if Workspace is on), no `invalid index` lines, and `row counts identical`. The counts were taken with every writer stopped, so **any** difference is a failed restore, not activity. Stop and roll back.
+
+11. **Start Breeze**
+
+    ```bash
+    dc up -d redis
+    dc up -d api
+    dc logs -f api     # Ctrl-C once it reports healthy
+    ```
+
+    Watch for the `[auto-migrate]` lines (an up-to-date database applies nothing) and for any `[cluster-roles]` error, which means the roles are missing. Then start the rest and check health:
+
+    ```bash
+    dc up -d
+    curl -s https://breeze.yourdomain.com/health
+    ```
+
+    Start the worker too if you run it (`dc --profile worker-split up -d worker`). Sign in and confirm agents check in.
+
+</Steps>
+
+**Rollback.** Valid until the new database has taken writes you need to keep. Stop the stack (`dc stop`), put the old `POSTGRES_IMAGE_REF` back and remove the `POSTGRES_DATA_VOLUME` line (or set it back to the old slot), then `dc up -d` and check the mount as in step 6. After the 18 database has taken writes that matter, going back means a dump from 18 restored into a fresh 16 cluster, which a newer `pg_dump`'s output does not always allow without edits. Decide your go/no-go point before step 11.
+
+**Cleanup.** Once a backup of the 18 database exists, taken with a `pg_dump` of version 18 or newer:
+
+```bash
+docker volume rm <project>_postgres_data   # the old 16 slot; never the active one
+rm -rf pg-upgrade
+```
+
+Keep `POSTGRES_DATA_VOLUME=postgres_data_alt` in `.env` from now on, next to `POSTGRES_IMAGE_REF`. Losing that line starts Postgres on the old slot, which is empty after cleanup. The next major-version move restores back into `postgres_data` and removes the line. `guided-setup.sh` keeps it when it rewrites `.env`, and both slots count as existing data when it checks for a previous install.
+
+Never run `docker compose down -v` or `docker volume prune` while you rely on the old volume as a rollback: both delete it. The same goes for `guided-setup.sh` run with a new `.env`: if you choose **Delete existing Postgres storage** there, it deletes both `postgres_data` and `postgres_data_alt`.
+
+### Already running 18 with the upstream volume layout
+
+If you moved to 18 by mounting the volume at `/var/lib/postgresql` (the layout the 18 image's error message suggests), `SHOW data_directory` reports `/var/lib/postgresql/18/docker`. Keep that mount in your Compose file and set `PGDATA: /var/lib/postgresql/18/docker` on the `postgres` service. Do not take the release's `PGDATA: /var/lib/postgresql/data` line with your mount. That directory holds no database, so the image would initialize a new, **empty** one and the API would migrate it.
+
+The release's `postgres` service wraps the image entrypoint to stop that. When `PGDATA` holds no database but one exists in its parent directory or one or two levels below it (`/var/lib/postgresql/18/docker`, or `17/data` from an upgrade helper), or the same levels inside `PGDATA`, Postgres refuses to start, changes nothing, and logs the `PGDATA` to set:
+
+```text
+postgres: refusing to start. PGDATA=/var/lib/postgresql/data holds no database, but a PostgreSQL 18 database exists at /var/lib/postgresql/18/docker.
+postgres: starting now would create a new, EMPTY database and Breeze would come up as a fresh install. Nothing has been changed.
+postgres: to start on the existing data, set PGDATA: /var/lib/postgresql/18/docker on the postgres service in docker-compose.yml (keep your volume mount), or move that data into /var/lib/postgresql/data.
+postgres: see https://docs.breezermm.com/deploy/upgrades/#already-running-18-with-the-upstream-volume-layout
+```
+
+If it finds more than one database (for example `17/docker` and `18/docker` after an in-place `pg_upgrade`), it names the one that matches the image's major version and lists the others.
+
+Set that `PGDATA` and run `docker compose up -d postgres` again. The check is in the release's `postgres` service block, including its `entrypoint:` and `command:` lines. If you merge only the `PGDATA` line into your own file, or your override sets `entrypoint:` on `postgres`, you get no check: run `SHOW data_directory` before you take the line.
+
+### Local `./data` storage mode
+
+If `guided-setup.sh` set up local storage, the database is a bind mount of `./data/postgres` and `POSTGRES_DATA_VOLUME` has no effect. `guided-setup.sh` does not regenerate that Compose file, so if its `postgres` service has no `PGDATA` yet, add `PGDATA: /var/lib/postgresql/data` to its `environment:` by hand first (one `PGDATA` key only) (without it an 18 image refuses to start). Follow steps 1–4 and 7–11 above. For steps 5 and 6, keep the old directory as the rollback:
+
+```bash
+dc stop postgres
+mv data/postgres data/postgres-16
+mkdir data/postgres
+# Edit .env: POSTGRES_IMAGE_REF=pgvector/pgvector:pg18@sha256:<reviewed digest>
+dc up -d postgres
+dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SHOW server_version"'   # 18.x
+```
+
+Rollback is the reverse: stop, `mv data/postgres data/postgres-18-failed`, `mv data/postgres-16 data/postgres`, put the old image back. Cleanup deletes `data/postgres-16` once an 18 backup exists.
+
+### Managed Postgres
+
+A managed database (`DATABASE_URL` pointing outside the stack) is upgraded with the provider's own major-version tooling. Take a provider backup first, confirm the target major offers `pg_trgm` (and `vector` if Workspace is on), run `ANALYZE` if the provider does not keep statistics, and make sure whatever runs `pg_dump` for your backups is version 18 or newer.
+
 ## Agent reconnect settings
 
 From agent 0.125.0, agents pace their own traffic after an API restart or overload:
@@ -178,7 +407,56 @@ docker compose config --quiet
 
 Use the same `-f` options and profiles you normally deploy for validation, pull, and restart so your overrides are included. Validation checks the Compose configuration; it does not prove that a trusted proxy address matches the running proxy.
 
-### Unreleased — local backup destinations on the API server
+### Unreleased — browser remote desktop rollout flag mapped
+
+| Change | Required action |
+|---|---|
+| New `api` mapping `BREEZE_BROWSER_DESKTOP_ENABLED` (`${VAR:-false}`) in both Compose files. | Nothing. Leave it unset. |
+
+### v0.130.0 — PostgreSQL data directory pinned and a second data volume
+
+The `postgres` service in `docker-compose.yml` gains `PGDATA` and a selectable data volume. PostgreSQL 17 and 18 are now tested and supported; the default image stays 16.
+
+| Change | Required action |
+|---|---|
+| `postgres` sets `PGDATA: /var/lib/postgresql/data`, the mount target. Postgres 18 images moved their default data directory outside that mount and refuse to start without it. | On 16 or 17 with the shipped mount: nothing. It is the default path there, so the next `docker compose up -d` recreates the container once (a few seconds of database restart) on the same data. **Already running 18 with your volume mounted at `/var/lib/postgresql`:** run `SHOW data_directory` first. If it reports `/var/lib/postgresql/18/docker`, keep your mount and set `PGDATA` to that path instead. With the whole release service block, Postgres refuses to start and logs that path. With only this line merged into your file, it starts an empty database. See [Already running 18 with the upstream volume layout](#already-running-18-with-the-upstream-volume-layout). |
+| `postgres` sets `entrypoint:` (a short shell check, then the image's `docker-entrypoint.sh`) and `command: ['postgres']`. The check refuses to start when `PGDATA` holds no database but one exists beside or inside it, instead of initializing an empty one. | Nothing on a fresh install or one whose `PGDATA` already holds the database: it hands straight to the image. A `command:` override, such as `postgres -c ...`, still works. If you set your own `entrypoint:` on `postgres`, yours replaces the check. |
+| The `postgres` mount becomes `${POSTGRES_DATA_VOLUME:-postgres_data}:/var/lib/postgresql/data`, and a second volume, `postgres_data_alt`, is declared. | Nothing. Unset keeps `postgres_data`. Only the [PostgreSQL 16 to 18](#postgresql-16-to-18) procedure sets `POSTGRES_DATA_VOLUME`, and any other volume name makes `docker compose` fail. Never set it to a path, which Compose would bind-mount. |
+| `guided-setup.sh` local-storage mode rewrites either mount form to `./data/postgres`, and treats both volumes as existing data. | Nothing. Fetch the current `guided-setup.sh` as usual. |
+
+### v0.130.0 — report-only observation retention settings mapped
+
+Both Compose files gain 8 optional `api` mappings (`${VAR:-}`). Leaving them out of `.env` keeps the built-in default.
+
+| Change | Required action |
+|---|---|
+| New `api` mappings for the hourly observation retention job: `AGENT_HEALTH_OBSERVATION_RETENTION_*` and `SOFTWARE_INVENTORY_OBSERVATION_RETENTION_*`, each with `_DAYS` (defaults: 30 for health, 90 for software inventory), `_BATCH_SIZE`, `_MAX_BATCHES` and `_ENFORCE`. | Nothing. The job only counts eligible rows and deletes nothing until you set the matching `_ENFORCE=true`. See [Report-only retention jobs](/deploy/environment/#report-only-retention-jobs). |
+| New index on `received_at` for `agent_health_observations` and `software_inventory_observations`, built `CONCURRENTLY` on upgrade. | Nothing. Writes continue during the build; on a large install the migration step takes longer than usual. |
+
+### v0.130.0 — directory deprovisioning, groundwork switches, ticket import limits, snapshot cleanup, worker metrics route
+
+The [v0.130.0 Compose files](https://github.com/LanternOps/breeze/blob/v0.130.0/docker-compose.yml) add these optional `api` mappings to both `docker-compose.yml` and `deploy/docker-compose.prod.yml`, alongside the PostgreSQL and retention entries above. Leaving any of them out of `.env` keeps the built-in default. No mapping was removed.
+
+| Change | Required action |
+|---|---|
+| `PORTAL_DIRECTORY_DEPROVISION_ENFORCE` (unset = report-only). | Nothing. Directory deprovisioning records and reports only until you set `true`. See [Directory deprovisioning](/features/portal-directory-deprovisioning/). |
+| `TPM_ATTESTATION_ENABLED` (`false`), `BREEZE_VENDOR_CANARY_PARTNER_IDS` and `BREEZE_VENDOR_CANARY_DISABLED` (empty). | Nothing. Leave them unset; they are groundwork and canary switches. See [Feature Flags](/deploy/environment/#feature-flags). |
+| `TICKET_IMPORT_MAX_TICKET_ARTICLES` (10000) and `TICKET_IMPORT_MAX_TICKET_READ_BYTES` (256 MiB). | Nothing for the defaults. A ticket over either limit fails on its own as "ticket too large". See [Ticket Import](/features/ticket-import/). |
+| `BACKUP_SNAPSHOT_CLEANUP_CRON` (`27 2,8,14,20 * * *` UTC; `off` stops it) and `BACKUP_SNAPSHOT_CLEANUP_TIME_BUDGET_MS` (4 hours). | Nothing. Expired-snapshot cleanup now runs on its own bounded schedule and resumes where it stopped. |
+| `BACKUP_GC_LIVE_SET_MAX_BYTES` and `BACKUP_GC_MAX_DELETES_PER_RUN` are now mapped. | If you set either in `.env` before, it had no effect; it now takes effect once you take the new Compose file. |
+| `PARTNER_TRUST_FRAUD_FLAGS_ENABLED` (`false`) and three `IP_CLASSIFY_*_URL` overrides. | Nothing. These serve the hosted service; leave them unset on a self-hosted install. |
+| `docker/Caddyfile.prod` routes `/metrics/worker` to the worker role's metrics, behind the same scrape token. | Nothing unless you scrape the worker from outside the Docker network. See [Worker Split](/deploy/worker-split/#monitoring-the-worker). |
+
+### v0.130.0 — count-only history retention windows mapped
+
+Both Compose files gain 10 optional `api` mappings (`${VAR:-}`). Leaving them out of `.env` keeps the built-in default.
+
+| Change | Required action |
+|---|---|
+| New `api` mappings for the count-only targets of the history retention job: `SSO_SESSION_RETENTION_DAYS`, `C2C_CONSENT_SESSION_RETENTION_DAYS`, `TUNNEL_SESSION_RETENTION_DAYS`, `UNIFI_SYNC_RUN_RETENTION_DAYS`, `FLEET_REMEDIATION_RUN_RETENTION_DAYS`, `TICKET_IMPORT_RUN_RETENTION_DAYS`, `TOPOLOGY_DIAGNOSTIC_RUN_RETENTION_DAYS`, `AUDIT_BASELINE_RESULT_RETENTION_DAYS`, `PERIPHERAL_POLICY_DELIVERY_EVENT_RETENTION_DAYS`, `ML_FEEDBACK_EVENT_RETENTION_DAYS`. | Nothing. These targets only count eligible rows. They have no `_ENFORCE` variable and delete nothing. See [Count-only retention targets](/deploy/environment/#count-only-retention-targets). |
+
+
+### v0.129.0 — local backup destinations on the API server
 
 Both Compose files gain one optional mapping, `BACKUP_LOCAL_ROOT` (`${BACKUP_LOCAL_ROOT:-}`), shared by `api` and `worker`.
 
@@ -186,7 +464,7 @@ Both Compose files gain one optional mapping, `BACKUP_LOCAL_ROOT` (`${BACKUP_LOC
 |---|---|
 | The API and worker no longer read a local backup destination from its **Local Path** setting. They read it only from `<BACKUP_LOCAL_ROOT>/<organization ID>/<storage configuration ID>/`. | Nothing, unless you use server-side features on local destinations (connectivity test, file-level browse, server-side verification, storage sweep, recovery downloads, recovery media). If you do, follow [Upgrading an install that uses API-side local storage](/backup/storage/#upgrading-an-install-that-uses-api-side-local-storage) before relying on them. Until then they are unavailable and the storage sweep deletes nothing from those destinations. Without `BACKUP_LOCAL_ROOT`, the connectivity test now reports local destinations as **Not tested here** instead of testing the Local Path on the server. |
 
-### Unreleased — history retention settings mapped
+### v0.129.0 — history retention settings mapped
 
 Both Compose files gain 26 optional `api` mappings (`${VAR:-}`). Leaving them out of `.env` keeps the built-in default.
 
@@ -195,7 +473,7 @@ Both Compose files gain 26 optional `api` mappings (`${VAR:-}`). Leaving them ou
 | New `api` mappings for the report-only history retention job: `HISTORY_RETENTION_BATCH_SIZE`, `HISTORY_RETENTION_MAX_BATCHES`, and a `_DAYS` and `_ENFORCE` pair for each of `AI_AGENT_RUN_RETENTION_*`, `PATCH_JOB_RESULT_RETENTION_*`, `SECURITY_POSTURE_SNAPSHOT_RETENTION_*`, `CIS_BASELINE_RESULT_RETENTION_*`, `AUTOMATION_RUN_RETENTION_*`, `REPORT_RUN_RETENTION_*`, `USER_NOTIFICATION_READ_RETENTION_*`, `USER_NOTIFICATION_RETENTION_*`, `REMOTE_SESSION_RETENTION_*`, `SUPPORT_SESSION_RETENTION_*`, `AUTH_SESSION_RETENTION_*`, `NETWORK_CHANGE_EVENT_RETENTION_*`. | Nothing. Each target only counts eligible rows and deletes nothing until you set its own `_ENFORCE=true`. See [Report-only retention jobs](/deploy/environment/#report-only-retention-jobs). |
 | The network baseline worker no longer handles the `prune-change-events` job type. Nothing ever scheduled it. | Nothing. Change-event cleanup moves to `NETWORK_CHANGE_EVENT_RETENTION_*`. |
 
-### Unreleased — report-only script execution retention settings mapped
+### v0.129.0 — report-only script execution retention settings mapped
 
 Both Compose files gain 5 optional `api` mappings (`${VAR:-}`). Leaving them out of `.env` keeps the built-in default.
 
@@ -203,7 +481,7 @@ Both Compose files gain 5 optional `api` mappings (`${VAR:-}`). Leaving them out
 |---|---|
 | New `api` mappings for the report-only script execution retention job: `SCRIPT_EXECUTION_OUTPUT_RETENTION_DAYS`, `SCRIPT_EXECUTION_RETENTION_DAYS`, `SCRIPT_EXECUTION_RETENTION_BATCH_SIZE`, `SCRIPT_EXECUTION_RETENTION_MAX_BATCHES` and `SCRIPT_EXECUTION_RETENTION_ENFORCE`. | Nothing. The job only counts eligible rows and changes nothing until you set `SCRIPT_EXECUTION_RETENTION_ENFORCE=true`. See [Report-only retention jobs](/deploy/environment/#report-only-retention-jobs). |
 
-### Next release — closed-alert retention settings
+### v0.129.0 — closed-alert retention settings
 
 Both Compose files gain the same lines under the `api` environment. Every new mapping is optional; leaving it out of `.env` keeps the default.
 
@@ -211,7 +489,7 @@ Both Compose files gain the same lines under the `api` environment. Every new ma
 |---|---|
 | New `api` mappings `ALERT_RETENTION_DAYS`, `ALERT_RETENTION_BATCH_SIZE`, `ALERT_RETENTION_MAX_BATCHES` and `ALERT_RETENTION_ENFORCE` (`${VAR:-}`). | Nothing for the defaults (365 days, 1000 rows, 100 batches). The job is report-only until you set `ALERT_RETENTION_ENFORCE=true`. See [Report-only retention jobs](/deploy/environment/#report-only-retention-jobs). |
 
-### Unreleased — report-only AI transcript retention
+### v0.129.0 — report-only AI transcript retention
 
 Both Compose files gain 3 optional `api` mappings (`${VAR:-}`). Leaving them out of `.env` keeps the built-in default. The release also runs a migration that sets the new technician transcript window to 365 days on every existing partner AI data policy row (a partner with no row already gets 365 by default).
 
@@ -219,7 +497,7 @@ Both Compose files gain 3 optional `api` mappings (`${VAR:-}`). Leaving them out
 |---|---|
 | New `api` mappings for the report-only AI transcript retention job: `AI_TRANSCRIPT_RETENTION_BATCH_SIZE`, `AI_TRANSCRIPT_RETENTION_MAX_BATCHES` and `AI_TRANSCRIPT_RETENTION_ENFORCE`. | Nothing. The job only counts conversations past their window and changes nothing until you set `AI_TRANSCRIPT_RETENTION_ENFORCE=true`. See [Report-only retention jobs](/deploy/environment/#report-only-retention-jobs). |
 
-### Unreleased — report-only retention settings mapped
+### v0.129.0 — report-only retention settings mapped
 
 Both Compose files gain 16 optional `api` mappings (`${VAR:-}`). Leaving them out of `.env` keeps the built-in default.
 
@@ -390,6 +668,158 @@ Before upgrading a proxy-fronted deployment to **v0.103.0 or later**, verify tha
 
 ## Version-specific notes
 
+### Next release — customer portal Microsoft sign-in links move to their own table
+
+This release stops using the old `entra_oid` and `entra_tenant_id` columns on portal logins; Microsoft sign-in links have lived in the identities table since v0.128.0. On start, one migration copies across any link that was never moved. The API log shows `final backfill inserted N identit(ies)` when it copied something, or `inserted 0 identities` when it did not. A later release drops the old columns.
+
+**The API can refuse to start at this migration.** This happens only when a portal login holds an old Microsoft link that no identity reserves, and the login is already linked to a different Microsoft account. The migration does not guess which one is right. The start log shows `portal identity final backfill refused`, and nothing is changed. The migration retries at every start, so the API keeps failing until you repair the rows. To fix it:
+
+<Steps>
+1. Copy the read-only preflight out of the API image. It lives at `./migrations/preflight/` relative to the API image's working directory, not in your install directory. A one-off container reads it even while the API keeps crashing:
+
+   ```bash
+   dc run --rm --no-deps -T --entrypoint cat api ./migrations/preflight/2026-11-21-100000-portal-entra-columns-drop-preflight.sql > portal-entra-preflight.sql
+   dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < portal-entra-preflight.sql
+   ```
+
+   (`dc` stands for `docker compose -f docker-compose.yml --env-file .env`, as in [PostgreSQL 16 to 18](#postgresql-16-to-18).) `psql` does not print the query names. The file prints a one-row `set_config` result, then six result sets in the order `sanity`, `schema_state`, `drift_counts`, `drift_samples`, `blocking_unreserved_pairs` and `fence_writes`. Find `blocking_unreserved_pairs` by its columns, `portal_user_id | org_id | current_identity_id`: it lists every login that blocks the migration. If `sanity` shows `portal_users` of `0` on an install that has portal users, the connection is blind: do not read an empty list as clean. The output names portal user and organization ids, so keep it out of tickets and public issues.
+
+2. For each listed login, decide which Microsoft account should own it, and pick one repair:
+   - **The old link may sign in later as a new login.** Clear it on the login.
+   - **The old link is the right owner.** Point the login's Microsoft row in `portal_user_identities` at it. This sets `subject` to `entra_oid`, and `entra_tenant_id` and the issuer from the old `entra_tenant_id`.
+
+   Disabling the portal login does not clear the refusal.
+
+3. Run the repair in one transaction. **Keep the first statement after `BEGIN`.** The portal tables force row-level security, so a database role that is subject to it and has not elected system scope sees no rows: without that line its `UPDATE` matches zero rows, reports `UPDATE 0`, and the migration refuses again at the next start. A superuser role bypasses row-level security and is unaffected, but keep the line anyway. Replace the placeholder with one `portal_user_id` per run, and keep only the repair you chose:
+
+   ```bash
+   dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' <<'SQL'
+   BEGIN;
+   SELECT set_config('breeze.scope', 'system', true);
+
+   -- Repair A: free the old link
+   UPDATE portal_users
+      SET entra_oid = NULL, entra_tenant_id = NULL
+    WHERE id = '<portal_user_id>';
+
+   -- Repair B: make the old link the login's identity
+   UPDATE portal_user_identities i
+      SET subject = pu.entra_oid,
+          entra_tenant_id = pu.entra_tenant_id,
+          issuer = 'https://login.microsoftonline.com/' || pu.entra_tenant_id || '/v2.0'
+     FROM portal_users pu
+    WHERE pu.id = i.portal_user_id AND i.provider = 'entra'
+      AND pu.id = '<portal_user_id>';
+
+   -- Row-count check, before COMMIT: how many logins still block the migration
+   SELECT count(*) AS still_blocking
+     FROM portal_users pu
+     JOIN portal_user_identities i ON i.portal_user_id = pu.id AND i.provider = 'entra'
+    WHERE pu.entra_oid IS NOT NULL AND pu.entra_tenant_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM portal_user_identities r
+                       WHERE r.issuer = 'https://login.microsoftonline.com/' || pu.entra_tenant_id || '/v2.0'
+                         AND r.subject = pu.entra_oid);
+   COMMIT;
+   SQL
+   ```
+
+   Each `UPDATE` must print `UPDATE 1`. `UPDATE 0` means the scope line did not apply or the id is wrong. `still_blocking` must reach `0` once you have repaired every listed login. If it does not, the transaction has already committed, so run the preflight again and repair what it still lists.
+
+4. Restart the API: `dc up -d api`. The migration runs again, and the log shows `final backfill inserted N identit(ies)` or `inserted 0 identities`.
+</Steps>
+
+**`AUTO_MIGRATE=false`.** The migration does not run by itself, so apply it before the new release serves any portal or add-in traffic. The file is at `./migrations/2027-01-30-140000-portal-identity-final-backfill.sql` in the same image directory (read it out the same way as the preflight); run it with `psql -1` (one transaction) as the database owner, after you have run the preflight above. Running it by hand does not record it as applied, so a later start with `AUTO_MIGRATE=true` runs it again and logs `inserted 0 identities`, which is harmless. Until it has run, the new release no longer reads the old columns. A person whose Microsoft link was never copied to the identities table can then get a **new active login** from the Office add-in, even when an MSP has disabled their original account.
+
+**Rolling back.** Rolling back to v0.130.0 after this release has run is safe for the database, because the migration only adds rows, but it is stricter than a normal rollback. This release no longer clears the old columns when an MSP removes a Microsoft sign-in link, so those logins keep a link v0.130.0 still checks. v0.130.0 then refuses that person's Microsoft sign-in (the add-in exchange answers `provisioning_failed`, portal Microsoft sign-in answers `identity_conflict`) instead of creating a login, and its daily drift job reports the rows. Nothing is deleted. To let that person sign in again, clear the old link on their login with Repair A above. Take the `portal_user_id` from the `missing_identity` rows of the preflight's `drift_samples` result.
+
+**More than one API instance?** Do not skip this release. Upgrade every API and `worker` instance to it before you take the release that drops the columns. An older instance still running after the drop would fail when it writes those columns.
+
+### v0.130.0 — ticket import wizard, reinstall reattach, portal Entra SCIM, remote desktop fixes, PostgreSQL 17 and 18
+
+No breaking changes. Several defaults changed (see Behaviour changes below), and many fixes need the 0.130.0 agent.
+
+<Aside type="caution" title="First boot builds six indexes concurrently">
+  Three of this release's migrations build six indexes with `CREATE INDEX CONCURRENTLY` on tables that grow with history: `agent_health_observations`, `software_inventory_observations`, `device_boot_metrics`, `device_hardware_events`, `spc_results` and `alerts`. Reads and writes continue during the builds, but on an install with a long history the first boot can take minutes, and the database needs free disk for the new indexes.
+
+  **Do not restart the API mid-migration.** If a build is interrupted, the next start stops with `INVALID index(es): <name>`. Run `DROP INDEX CONCURRENTLY public.<name>;` for each index it names, then start the API again; the migration rebuilds it.
+</Aside>
+
+**Upgrade order.**
+
+<Steps>
+1. Back up the database, or note a point-in-time recovery point. A rollback to v0.129.0 was not tested (see Migrations below).
+2. Check free disk on the database volume for the new indexes.
+3. Upgrade the server. Check how your install pins its images with `grep '^BREEZE_API_IMAGE_REF=' .env`:
+   - **Digest-pinned** (the value ends in `@sha256:…`; every `guided-setup.sh` install since v0.112.0): fetch the current `guided-setup.sh` from `main`, then run `bash guided-setup.sh --upgrade 0.130.0`. It also copies the verified release manifest pair into the binaries volume. Don't edit only `BREEZE_VERSION` on a digest-pinned install; that re-pulls the images you already run.
+   - **Tag-form** (the value ends in `:${BREEZE_VERSION}`): set `BREEZE_VERSION=0.130.0`, then run `docker compose pull api web portal && docker compose up -d`. If you run the optional `worker` container, pull and restart it too.
+
+   **Update the API, web, portal and worker containers together.** After the migration, an API still on v0.129.0 fails portal-user disable and reactivate, so every API instance must run 0.130.0 before an MSP uses either. The ticket import wizard, the SCIM panel, the reattach dialog and the Wake-on-LAN tab call routes the old API does not have.
+4. `--upgrade` does not change your `docker-compose.yml`. To pick up this release's mappings and the `postgres` service changes, take the v0.130.0 Compose files or add the lines yourself (see [Compose file changes](#v01300--postgresql-data-directory-pinned-and-a-second-data-volume)). A value only in `.env` does not reach the container. **Already on PostgreSQL 18 with your volume at `/var/lib/postgresql`:** read [Already running 18 with the upstream volume layout](#already-running-18-with-the-upstream-volume-layout) before you take the new `postgres` block.
+5. Watch the API start log for `[auto-migrate] Applied 25 migration(s)` (from v0.129.0). Let the index builds finish.
+6. Update agents in stages, and install the new Breeze Viewer. The remote desktop fixes, network filter detection, Wake-on-LAN readiness, the OS-disk usage column and the backup and agent fixes need the 0.130.0 agent; several remote desktop fixes also need the new Viewer. With `AGENT_AUTO_PROMOTE=false`, the new agent release is registered but not promoted.
+</Steps>
+
+**Air-gapped or `BINARY_SOURCE=local` installs without `guided-setup.sh`** must stage `release-artifact-manifest.json` and its `.ed25519` signature at the root of the binaries volume. This was already required; the API now names the missing file and links [Binaries](/deploy/binaries/) when it is absent.
+
+#### PostgreSQL 17 and 18
+
+PostgreSQL 17 and 18 are now tested and supported; the default image stays 16. Do not change the major version by editing `POSTGRES_IMAGE_REF` on an existing install. Follow [PostgreSQL 16 to 18](#postgresql-16-to-18), which restores into the second data volume and keeps the old one as the rollback. A new install may set a reviewed pg17 or pg18 image before its first start.
+
+#### Behaviour changes and feature flags
+
+- **Cmd+K searches every customer by default** and ranks the header-selected customer first. **This customer only** restores the old filter.
+- **AI and MCP tools refuse arguments they do not define**, naming the unknown key. An integration that sends extra or misspelled keys now gets an error.
+- **MCP and API-key callers with `ENABLE_2FA` on** get `MFA_REQUIRED` for MFA-gated actions, and fully gated tools leave `tools/list`. The highest-risk AI tool tier is refused instead of offered for approval.
+- **Bounded AI device notes and run-mode check-ins no longer raise approval cards.** Actions a check-in proposes still need approval. Device notes written over MCP, unattended grants or flow steps are capped at 200 characters, 30-day expiry and 8 active per device.
+- **Integration Test** stores nothing and is rate limited (`429` with `Retry-After` past 5 tests a minute per user or 10 per organization). Discord accepts only `discord.com` webhook URLs.
+- **Reports:** the Executive Summary health score is the share of devices seen in the last 7 days; a Security Posture GOOD or STRONG score is held at FAIR while critical patches or vulnerabilities are open or a device is unprotected; report PDFs follow the partner's document page size and date format; devices with no data are "not assessed".
+- **Tickets:** the autoresponse cap is 5 per sender per partner per hour (it was 1 per sender per day, shared across partners). Reply-header threading matches only public links from inbound mail and the Outlook add-in. With `EMAIL_PROVIDER=mailgun`, cc recipients start to receive mail.
+- **Compliance:** registry and config checks a device is not probed for are **Not assessed** and raise no alert or remediation. The heartbeat probe list now includes active configuration-policy compliance rules.
+- **Backup:** online-only OneDrive placeholders are skipped with a job warning. Verification results carry `filesUnchecked` and a `storage_session_lost` reason. Status views add an `overdue` bucket.
+- **Windows agent uninstall** reports its result after the teardown finishes, not when it starts.
+- **macOS agents below a release's minimum macOS (currently 12.0)** stay on their current agent, and the pkg refuses to install below the floor. From v0.131.0, macOS agent assets without a signed minimum-OS value are refused at sync; the [self-host signing template](/deploy/sign-your-own-packages/) already includes it.
+- **Network proxy tunnels** queue a burst for up to 5 seconds (96 waiters), then answer `429` with `Retry-After`.
+- **`BINARY_SOURCE=github`:** boot sync retries transient network failures in the background for about 15.5 minutes, then logs the manual `sync-github` command. During a read-only database episode, `/health/ready` reports `binarySyncPending: true` until the sync can run.
+- **Database-only restores:** boot creates `breeze_audit_admin` and `breeze_search` if missing. On managed Postgres without the privilege, it logs the `GRANT` to run.
+- **New partners** get their region's document page size (Letter for the US and Canada, A4 elsewhere). Existing partners keep their stored size.
+- **Customer portal:** directory deprovisioning is report-only until `PORTAL_DIRECTORY_DEPROVISION_ENFORCE=true`. Reactivating a portal user who has no usable credential answers `409 PORTAL_ACCOUNT_RESTORE_SIGN_IN_FIRST`.
+- **Wake-on-LAN:** devices with no Wake-on-LAN policy are unchanged. See [Wake-on-LAN policy and readiness](/features/remote-access/#wake-on-lan-policy-and-readiness-v01300).
+- **Groundwork stays off:** TPM attestation (`TPM_ATTESTATION_ENABLED=false`), network isolation release tokens (leave `NETWORK_ISOLATION_TOKEN_SIGNING_KEY` unset), and the read-only vendor observe steps (`BREEZE_VENDOR_CANARY_PARTNER_IDS` empty). The vendor-updates observe step needs the 0.131.0 agent.
+- **Wisp** stays Breeze Cloud only (`BREEZE_WISP_ENABLED`, default `false`).
+- **No flag in this release has to be turned on.**
+
+#### Environment variables
+
+**No new required variables.** The config validator refuses to boot only when one of `TPM_ATTESTATION_ENABLED`, `NETWORK_ISOLATION_TOKEN_SIGNING_KEY`, `BREEZE_VENDOR_CANARY_PARTNER_IDS`, `BREEZE_VENDOR_CANARY_DISABLED` or `PARTNER_TRUST_FRAUD_FLAGS_ENABLED` is set to a malformed value. New optional variables are listed in [Compose file changes](#v01300--directory-deprovisioning-groundwork-switches-ticket-import-limits-snapshot-cleanup-worker-metrics-route), and the retention ones in [Report-only retention jobs](/deploy/environment/#report-only-retention-jobs). Nothing in the retention set deletes rows until you set its `_ENFORCE=true`; [Reclaiming disk after retention](/deploy/reclaiming-disk-after-retention/) covers `pg_repack` once you do.
+
+#### Migrations
+
+25 idempotent migrations apply on boot when upgrading from v0.129.0 (`[auto-migrate] Applied 25 migration(s)`). No shipped migration was modified, renamed or removed, and none needs superuser or extra privileges.
+
+- **Concurrent index builds** (see the caution above): `2027-01-25-110000-observation-retention-indexes`, `2027-01-27-140000-export-dataset-reliability-indexes` and `2027-01-27-150000-export-dataset-alert-index`.
+- **A plain index build:** `2027-01-27-130000-ai-analysis-run-lineage` builds two partial indexes on `ai_agent_runs` without `CONCURRENTLY` and holds an exclusive lock on that table for the whole file. On a large `ai_agent_runs` table, upgrade at a quiet time.
+- **Rows rewritten:** `2027-01-24-230000-vulnerabilities-severity-lowercase` lowercases `severity` on the CVE catalog in one `UPDATE` and logs the row count. `2027-01-24-200000-portal-directory-deprovisioning` marks already-disabled portal users as disabled by the MSP.
+- **Constraint validation scans** (writes continue): the `remote_sessions` end-reason CHECK and four CHECKs on `device_hardware`.
+- **Short locks under a 5-second lock timeout** on `device_disks` and `partners`. If a long transaction holds a conflicting lock, the migration fails, the API exits, and the file runs cleanly on the next start.
+- **New tables** `portal_scim_tokens`, `portal_directory_runs`, `portal_directory_actions` and `partner_billing_fraud_flags` enable and force row-level security in the file that creates them.
+- **Other additions** are nullable columns, columns with a constant default, CHECK changes and one enum value (`config_feature_type` gains `wake_on_lan`, which a rollback cannot remove). `partners.document_page_size` becomes nullable with no default.
+- **Rolling back.** Not tested. A v0.129.0 API on the upgraded database fails MSP portal-user disable and reactivate. Rolling forward is the supported path; restore the pre-upgrade backup if you must go back.
+
+#### Known gaps
+
+Not verified on real hardware or accounts before this release:
+
+- **macOS:** the Apple Silicon upgrade-in-place leg (Intel passed with no permission prompt); remote desktop double-click; Breeze Assist labels in Portuguese; the HiDPI half of mid-session resolution changes; the helper's self-restart on a stale Screen Recording grant. The Local Network prompt on update is still open.
+- **Windows:** agent self-uninstall, sign-in screen capture, the YARA rule-cache exclusion, OneDrive placeholder files with a Microsoft account, and the agent half of several remote desktop and Breeze Viewer fixes. Viewer clipboard passed most cases; one case is intermittent.
+- **Hardware vendors:** the HP, Lenovo and Surface observe steps.
+- **Linux:** Wayland capture (still unsupported) and read-only root filesystems.
+- **Built-in H.264 encoder fallback** ([#11639](https://github.com/LanternOps/breeze/issues/11639)): a fix landed; picture quality after a burst on a static screen is unconfirmed.
+- **External accounts:** Entra SCIM, directory deprovisioning against live Entra or Google directories, Zammad import against a live instance, TD SYNNEX price-file staleness and Microsoft 365 Admin actions. Start with a dry run and a test user.
+- **Portal Sign in with Google** ships switched off.
+- **The [PostgreSQL 16 to 18](#postgresql-16-to-18) runbook** was not run on a real self-hosted volume. Rehearse it on a copy first.
+
+See the [v0.130.0 release notes](https://github.com/LanternOps/breeze/releases/tag/v0.130.0) for the full list of changes.
+
 ### v0.128.0 — customer portal sign-up options, remote access tool alerts, Wisp check-ins, partner-wide installers
 
 <Aside type="caution" title="Breaking change: breeze-agent enroll --site-id is removed">
@@ -452,7 +882,8 @@ Apart from `--site-id`, no change breaks an install on default settings. If you 
 - `OAUTH_REFRESH_ROTATION_GRACE_MS` (api, mapped; `10000`, at most `30000`, `0` turns it off).
 - `MIGRATION_LOCK_TIMEOUT_MS` (api, mapped; `300000`). A value that is not a positive whole number of milliseconds stops the API at boot.
 - `TUNNEL_ORIGIN_TEMPLATE` is newly mapped on the `web` service.
-- Not in `.env.example` or the shipped Compose files: `BACKUP_GC_LIVE_SET_MAX_BYTES` (api, or `worker` when split) and `M365_SYNC_SIGNIN_EVENTS_PAGE_SIZE` (Microsoft Graph read executor; `100`, from 10 to 1000). Leave both unset unless you need them.
+- `BACKUP_GC_LIVE_SET_MAX_BYTES` (api, or `worker` when split) is now mapped in the shipped Compose files and documented in the environment reference; on earlier Compose files it only takes effect if you add the passthrough yourself.
+- Not in `.env.example` or the shipped Compose files: `M365_SYNC_SIGNIN_EVENTS_PAGE_SIZE` (Microsoft Graph read executor; `100`, from 10 to 1000). Leave it unset unless you need it.
 - Monitoring overlay only: `PROMETHEUS_IMAGE_REF`, `GRAFANA_IMAGE_REF`, `ALERTMANAGER_IMAGE_REF`, `LOKI_IMAGE_REF`, `PROMTAIL_IMAGE_REF`, `REDIS_EXPORTER_IMAGE_REF` and `POSTGRES_EXPORTER_IMAGE_REF`.
 
 See [Environment Variables](/deploy/environment/).

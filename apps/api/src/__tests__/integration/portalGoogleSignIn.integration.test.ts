@@ -159,10 +159,11 @@ async function seedAccount(orgId: string, seed: AccountSeed = {}) {
     email: seed.email ?? `pu-${randomUUID()}@customer.example.com`,
     authMethod: seed.authMethod ?? 'password',
     status: seed.status ?? 'active',
+    // W8: CHECK portal_users_disabled_by_status_chk (an MSP disable).
+    disabledBy: seed.status === 'disabled' ? 'msp' : null,
     browserAccess: seed.browserAccess ?? 'granted',
     passwordHash: seed.passwordHash === undefined ? 'argon2-hash' : seed.passwordHash,
     authEpoch: seed.authEpoch ?? 5,
-    ...(seed.entra ? { entraTenantId: seed.entra.tid, entraOid: seed.entra.oid } : {}),
   }).returning();
   if (seed.google) {
     await admin().insert(portalUserIdentities).values({
@@ -291,7 +292,7 @@ describe('portal Google account resolution (real DB, verified hd)', () => {
     const account = await readAccount((out as { portalUserId: string }).portalUserId);
     expect(account).toMatchObject({
       orgId: orgA.id, email, name: 'Pat A', status: 'active', browserAccess: 'granted', authMethod: 'google',
-      passwordHash: null, entraTenantId: null, entraOid: null,
+      passwordHash: null,
     });
     // The email is on the hd: a contact is linked (D3).
     expect(account.contactId).not.toBeNull();
@@ -378,7 +379,7 @@ describe('portal Google account resolution (real DB, verified hd)', () => {
       method: 'google', entraTenantId: null, googleHostedDomain: hd, via: 'invite',
     });
     expect(await readAccount(invited.id)).toMatchObject({
-      status: 'active', browserAccess: 'granted', authMethod: 'password', authEpoch: 8, entraTenantId: null, entraOid: null,
+      status: 'active', browserAccess: 'granted', authMethod: 'password', authEpoch: 8,
     });
     expect(await identitiesOf(invited.id)).toEqual([expect.objectContaining({
       provider: 'google', issuer: PORTAL_GOOGLE_ISSUER, subject: sub, linkedVia: 'invite',
@@ -444,7 +445,7 @@ describe('portal Google account resolution (real DB, verified hd)', () => {
     ]);
     // Linking Google never touches the Entra legacy columns or the hash under allowed.
     expect(await readAccount(account.id)).toMatchObject({
-      entraTenantId: tid, entraOid: oid, passwordHash: 'kept-hash', authEpoch: 5, authMethod: 'password',
+      passwordHash: 'kept-hash', authEpoch: 5, authMethod: 'password',
     });
   });
 
@@ -511,7 +512,10 @@ describe('portal Google account resolution (real DB, verified hd)', () => {
     await withSystemDbAccessContext(async () => {
       expect(await findPortalUserIdByIdentity(db, { provider: 'google', sub: oid })).toBeNull();
       expect(await findPortalUserIdByIdentity(db, { provider: 'entra', tid, oid: sub })).toBeNull();
-      expect(await findPortalUserIdByIdentity(db, { provider: 'google', sub })).toEqual({ portalUserId: account.id, orgId: org.id });
+      // W8: the owner lookup also carries the identity row and its disabled state.
+      expect(await findPortalUserIdByIdentity(db, { provider: 'google', sub })).toEqual({
+        portalUserId: account.id, orgId: org.id, identityId: expect.any(String), disabledAt: null,
+      });
     });
     // A google sign-in carrying the entra oid as its sub is a NEW person: refused at the address, never linked.
     expect(await signIn({ identity: googleIdentity(hd, oid, account.email) })).toEqual({ kind: 'account_exists', orgId: org.id });

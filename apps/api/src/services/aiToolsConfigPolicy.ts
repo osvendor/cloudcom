@@ -1,11 +1,12 @@
 import { db } from '../db';
 import { securitySettingsAutoQuarantine, withoutFeatureLinkAuthority } from './securityScanQuarantineAuthority';
 import { pageEnvelope, pageParamSchema, readPageArgs } from './aiToolPagination';
-import { CONFIG_FEATURE_TYPES, RETIRED_CONFIG_FEATURE_TYPES, isRetiredConfigFeatureType, ORG_SCOPED_ONLY_FEATURE_TYPES, type ConfigFeatureType } from '@breeze/shared/constants';
+import { POLICY_AUTOMATION_EVENT_TYPES, CONFIG_FEATURE_TYPES, RETIRED_CONFIG_FEATURE_TYPES, isRetiredConfigFeatureType, ORG_SCOPED_ONLY_FEATURE_TYPES, type ConfigFeatureType } from '@breeze/shared/constants';
 import { configurationPolicies, configPolicyFeatureLinks, configPolicyAssignments, automationPolicyCompliance } from '../db/schema';
 import { eq, and, desc, isNull, isNotNull, inArray, notInArray, SQL } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
 import { mfaGatedToolError } from './aiToolMfaGate';
+import { filterLegibleAssignments } from './configPolicyLegibleAssignments';
 import type { AiTool, PreFilingVerdict } from './aiTools';
 import {
   complianceInlineSettingsSchema,
@@ -14,7 +15,8 @@ import {
   securityAgentsInlineSettingsSchema,
   systemProtectionInlineSettingsSchema,
   containmentInlineSettingsSchema,
-  oemUpdatesInlineSettingsSchema,
+  wakeOnLanInlineSettingsSchema,
+  oemUpdatesInlineSettingsWriteSchema,
   warrantyInlineSettingsSchema,
 } from '@breeze/shared/validators';
 import { checkSecurityAgentsLinkWrite, SecurityAgentsLinkWriteError } from './securityAgents/securityAgentsLinkWrite';
@@ -27,6 +29,11 @@ import {
 } from '../routes/configurationPolicies/oemUpdatesGate';
 import { AI_AUTO_INSTALL_REFUSAL_MESSAGE } from './aiToolsSoftwarePolicyAudit';
 import { sanitizeThrownToolError } from './aiToolErrors';
+import { withoutObservedStateValues } from './complianceRuleResults';
+import {
+  uncollectableComplianceRegistryPaths,
+  uncollectableComplianceRegistryPathMessage,
+} from '../routes/agents/policyProbeSafety';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from './siteCeilingAccess';
 import { deviceScopeCondition } from './aiToolsSiteScope';
 import { describeFirstZodIssue } from '../lib/zodIssues';
@@ -34,6 +41,7 @@ import { INLINE_SETTINGS_EXAMPLES } from './aiToolsConfigPolicyExamples';
 import { CONFIG_POLICY_ORG_ID_DESCRIPTION, CONFIG_POLICY_OWNER_SCOPE_DESCRIPTION } from './aiToolSchemas';
 import { resolveWritableToolOrgId, withOwnerScopeOption } from './aiToolWriteOrg';
 import { describeMaintenanceSchedule } from './maintenanceWindowProjection';
+import { assignmentWriteAllowed, brandingWriteError, hasHelperBranding, HELPER_BRANDING_ASSIGNMENT_REFUSAL } from './helperBranding';
 import {
   resolveEffectiveConfig,
   previewEffectiveConfig,
@@ -55,6 +63,8 @@ import {
   authorizeAssignmentTarget,
   canManagePartnerWidePolicies,
   policyAccessCondition,
+  policyReadCondition,
+  PolicyNotReadableError,
   PARTNER_WIDE_WRITE_DENIED_MESSAGE,
   PolicyHasChildrenError,
   type EffectiveConfiguration,
@@ -63,6 +73,7 @@ import {
   getConfigPolicyComplianceRuleInfo,
   getConfigPolicyComplianceStats,
   buildComplianceSummary,
+  complianceSiteCondition,
 } from '../routes/policyManagement/helpers';
 
 // Config-policy mutations reached through AI or MCP match the HTTP
@@ -120,7 +131,9 @@ export const VALIDATED_INLINE_SETTINGS: Record<string, { schema: { safeParse: (r
   security_agents: { schema: securityAgentsInlineSettingsSchema, normalize: true },
   // #11070: strict. Arming, featurePolicyId and closed gates are refused
   // earlier, by oemUpdatesToolRefusal.
-  oem_updates: { schema: oemUpdatesInlineSettingsSchema, normalize: true },
+  oem_updates: { schema: oemUpdatesInlineSettingsWriteSchema, normalize: true },
+  // #10838: strict; configureSettings must be false until writes ship.
+  wake_on_lan: { schema: wakeOnLanInlineSettingsSchema, normalize: true },
 };
 
 /**
@@ -154,7 +167,7 @@ export const OEM_UPDATES_AI_REFUSAL_MESSAGE =
   + 'reboot, unblocking an update, assigning or activating a policy that has them on all install vendor drivers, '
   + 'firmware or BIOS updates and can reboot devices, which needs a person with the devices.execute permission and '
   + "MFA. Ask them to make this change from the policy's Vendor updates tab. The assistant can still turn vendor "
-  + 'updates off, remove a category or block an update.';
+  + 'updates off, remove a category or block an update (not on Dell).';
 
 const OEM_UPDATES_AI_REFUSAL = JSON.stringify({ error: OEM_UPDATES_AI_REFUSAL_MESSAGE, code: 'oem_updates_execute_required' });
 
@@ -271,7 +284,7 @@ function validateInlineSettingsForFeature(
   }
 
   const entry = featureType ? VALIDATED_INLINE_SETTINGS[featureType] : undefined;
-  if (!entry || (featureType !== 'containment' && (raw === undefined || raw === null))) return { value: raw };
+  if (!entry || ((featureType !== 'containment' && featureType !== 'wake_on_lan') && (raw === undefined || raw === null))) return { value: raw };
 
   const parsed = entry.schema.safeParse(raw);
   if (!parsed.success) {
@@ -281,6 +294,12 @@ function validateInlineSettingsForFeature(
     const described = describeFirstZodIssue(parsed.error);
     if (!described) return { error: `Invalid ${featureType} inline settings.` };
     return { error: `Invalid ${featureType} inline settings — ${described}` };
+  }
+  // #11976: same refusal as the HTTP route; left to the service backstop it
+  // would reach the model as the generic tool error.
+  if (featureType === 'compliance') {
+    const uncollectable = uncollectableComplianceRegistryPaths(raw);
+    if (uncollectable.length > 0) return { error: uncollectableComplianceRegistryPathMessage(uncollectable[0]!) };
   }
   return { value: entry.normalize ? parsed.data : raw };
 }
@@ -315,8 +334,8 @@ export const CONTAINMENT_LINK_FEATURE_TYPE_REQUIRED =
 /** Per-feature inline settings reference, returned on demand by describe. */
 export const POLICY_FEATURE_INLINE_SETTINGS_REFERENCE: Readonly<Record<ConfigFeatureType, string>> = {
   patch: `{ sources: ["os","third_party"], scheduleFrequency: "daily"|"weekly"|"monthly", scheduleTime: "02:00", scheduleDayOfWeek?: "tue", scheduleDayOfMonth?: 1, rebootPolicy: "never"|"if_required"|"always"|"maintenance_window" } for schedule/reboot only; set featurePolicyId → existing update ring UUID to attach approval behaviour. Approval (auto-approve severities, deferral) and per-app block/pin rules live on the linked Update Ring (manage_update_rings), not on the policy.`,
-  maintenance: `{ recurrence: "once"|"daily"|"weekly"|"monthly", windowStart?: "naive ISO-8601 local datetime for once (e.g. 2026-03-15T02:00) | HH:MM local time of day for daily/weekly/monthly (omitted, "" or null = 00:00; a blank windowStart never means the window is off). Never pass a Z-suffixed or offset-bearing instant for a recurring cadence — it is rejected and the window falls back to midnight.", durationHours: 1-72, timezone: "America/New_York", suppressAlerts: true, suppressPatching: true, suppressAutomations: false, suppressScripts: false, rebootIfPending: false, notifyBeforeMinutes?: 15, notifyOnStart: true, notifyOnEnd: true }. The day is fixed: weekly opens every Sunday and monthly on the 1st, at windowStart in timezone. There is no day-of-week or day-of-month field, so a window cannot be moved to another day. rebootIfPending: true reboots (after the usual reboot warning) Windows and Linux devices that report a pending reboot while the window is open. The check runs every 10 minutes and only reaches devices that are online during the window, so a laptop that is off or asleep then is not rebooted. macOS never reports a pending reboot. get_effective_configuration with includeSettings returns the resolved schedule (day, start time, next window) as effectiveSchedule.`,
-  automation: `{ items: [{ name, enabled: true, triggerType: "schedule"|"event"|"manual", cronExpression?: "0 2 * * *", timezone?: "America/New_York", eventType?: "device.offline"|"alert.triggered"|"compliance.failed"|"patch.available", actions: [{ type: "run_script"|"send_notification"|"create_alert"|"execute_command", scriptId?|channelId?|severity?|message?|command? }], onFailure: "stop"|"continue"|"notify" }] }`,
+  maintenance: `{ recurrence: "once"|"daily"|"weekly"|"monthly", windowStart?: "naive ISO-8601 local datetime for once (e.g. 2026-03-15T02:00) | HH:MM local time of day for daily/weekly/monthly (omitted, "" or null = 00:00; a blank windowStart never means the window is off). Never pass a Z-suffixed or offset-bearing instant for a recurring cadence — it is rejected and the window falls back to midnight.", dayOfWeek?: "sun"|"mon"|"tue"|"wed"|"thu"|"fri"|"sat", dayOfMonth?: 1-31, durationHours: 1-72, timezone: "America/New_York", suppressAlerts: true, suppressPatching: true, suppressAutomations: false, suppressScripts: false, rebootIfPending: false, notifyBeforeMinutes?: 15, notifyOnStart: true, notifyOnEnd: true }. weekly opens every dayOfWeek (default Sunday) and monthly on dayOfMonth (default the 1st; the last day of a shorter month), at windowStart in timezone. rebootIfPending: true reboots (after the usual reboot warning) Windows and Linux devices that report a pending reboot while the window is open. The check runs every 10 minutes and only reaches devices that are online during the window, so a laptop that is off or asleep then is not rebooted. macOS never reports a pending reboot. get_effective_configuration with includeSettings returns the resolved schedule (day, start time, next window) as effectiveSchedule.`,
+  automation: `{ items: [{ name, enabled: true, triggerType: "schedule"|"event"|"manual", cronExpression?: "0 2 * * *", timezone?: "America/New_York", eventType?: ${POLICY_AUTOMATION_EVENT_TYPES.map((t) => `"${t}"`).join('|')}, actions: [{ type: "run_script"|"send_notification"|"create_alert"|"execute_command", scriptId?|channelId?|severity?|message?|command? }], onFailure: "stop"|"continue"|"notify" }] }`,
   event_log: `{ retentionDays: 30, maxEventsPerCycle: 100, collectCategories: ["security","hardware","application","system"], minimumLevel: "info"|"warning"|"error"|"critical", collectionIntervalMinutes: 15, rateLimitPerHour: 12000, applicationProviders: [] /* up to 20 extra Application-log Warning/Information providers; only the winning policy applies */ }`,
   compliance: `{ items: [{ name, enforcementLevel?: "monitor"|"warn"|"enforce" (default "monitor"; enforce also runs the rule's remediation), checkIntervalMinutes?: 60, rules: 1-50 of [ { type: "required_software", softwareName: "Contoso Agent" (case-insensitive name match against installed software), softwareVersion?: "7.0", versionOperator?: "any"|"eq"|"gte"|"gt"|"lte" (omit or "any" = presence only; any other operator REQUIRES softwareVersion; "gt" is evaluated as >=) } | { type: "prohibited_software", prohibitedName } | { type: "disk_space_minimum", minGb: number (minimum FREE space in GB), diskPath?: "C:" (default: every disk) } | { type: "os_version", osType?: "windows"|"macos"|"linux"|"any" (default "any"), minOsVersion?: "10.0.19045" } | { type: "registry_check", registryPath, registryValueName, registryExpectedValue? (omit = the value only has to exist) } | { type: "config_check", configFilePath, configKey, configExpectedValue? } ] }] }. Each rule may also carry description? and remediation?. A failing rule marks the device non-compliant (see configuration_policy_compliance). enforcementLevel "warn" and "enforce" also raise an alert per device (medium / high) that auto-resolves once the device is compliant again; "monitor" only reports. To be alerted when an app is missing or removed, use a required_software rule with enforcementLevel "warn", or a software_presence monitor (manage_monitor_definitions, condition { name, presence: "not_installed" }).`,
   security: `{ realTimeProtection: true, behavioralMonitoring: true, cloudLookup: true, scheduledScans: true, scanHour: "2", scanMinute: "0", scanDayOfWeek: "*", scanDayOfMonth: "*", autoQuarantine: true, notifyUser: true, blockUntrustedUsb: false, exclusions: [] }`,
@@ -336,7 +355,8 @@ export const POLICY_FEATURE_INLINE_SETTINGS_REFERENCE: Readonly<Record<ConfigFea
   time_sync: `{ enforceNtp: false, ntpServers: [], pollIntervalMinutes: 60, timezone: { expected: 'site', pinnedTimezone: null, autoFix: false } } — inline-only domain-aware Windows time settings. Up to 5 NTP hosts, no flags or ports; at least one host when enforceNtp is true. pollIntervalMinutes is an integer in 15..1440. A pinned IANA timezone must have a Windows mapping and overrides the site timezone. Workgroup, Entra-only and forest-root PDC devices use manual peers; members, DCs and other PDCs use the domain hierarchy. Unknown roles are skipped. GPO wins. autoFix defaults to false.`,
   workload_inventory: `{ enabled: false, dockerEnabled: true, podmanEnabled: true, hypervEnabled: true, proxmoxEnabled: true, intervalMinutes: 60 } — inline-only workload inventory settings. enabled defaults to false (opt-in): runtimes are always detected, but containers and VMs are listed only when enabled is true and the runtime's own flag is true. Turning a runtime off deletes its listed workloads. intervalMinutes is an integer in 15..1440. Collection is read-only.`,
   security_agents: `{ version: 1, agents: [{ vendor: "huntress"|"sentinelone"|"controld"|"nextdns"|"bitdefender", enabled: boolean, platforms?: ["windows"|"macos"|"linux"] }] } — inline-only third-party security agent selection. Strict: no keys, tokens or other fields (per-customer keys come from the vendor integration). Each vendor at most once; agents: [] opts the assigned devices out. No featurePolicyId. This tool cannot enable a vendor (enabling installs software, which needs a person with devices.execute); it can only list vendors as disabled.`,
-  oem_updates: `{ version: 1, enabled: false, schedule: { weekOfMonth: "first"|"second"|"third"|"fourth"|"last", dayOfWeek: "sun".."sat", windowStart: "HH:MM", windowHours: 1..8 }, catchUpNights: 0..14, reboot: "overnight"|"never", vendors: { dell?|surface?|hp?|lenovo?: { enabled: boolean, categories: { bios?, firmware?, driver?, application?: boolean }, blockedUpdateIds: [] (at most 200 unique IDs) } } } — inline-only vendor (Dell, Surface, HP, Lenovo) update schedule. Strict; every field but blockedUpdateIds is required. An absent vendor or category is off. A category whose rollout gate is still closed cannot be set true. No featurePolicyId. This tool cannot turn vendor updates on (on, a new category, overnight reboot, unblocking an update, assigning or activating a policy that has them on all need a person with devices.execute); it can turn them off, remove a category or block an update.`,
+  oem_updates: `{ version: 1, enabled: false, schedule: { weekOfMonth: "first"|"second"|"third"|"fourth"|"last", dayOfWeek: "sun".."sat", windowStart: "HH:MM", windowHours: 1..8 }, catchUpNights: 0..14, reboot: "overnight"|"never", vendors: { dell?|surface?|hp?|lenovo?: { enabled: boolean, categories: { bios?, firmware?, driver?, application?: boolean }, blockedUpdateIds: [] (at most 200 unique IDs; Dell does not support blockedUpdateIds, so keep it [] for dell) } } } — inline-only vendor (Dell, Surface, HP, Lenovo) update schedule. Strict; every field but blockedUpdateIds is required. An absent vendor or category is off. A category whose rollout gate is still closed cannot be set true. No featurePolicyId. This tool cannot turn vendor updates on (on, a new category, overnight reboot, unblocking an update, assigning or activating a policy that has them on all need a person with devices.execute); it can turn them off, remove a category or block an update (not on Dell).`,
+  wake_on_lan: `{ configureSettings: false, buttonMode: "verified"|"always" } — strict inline-only Wake-on-LAN setting. buttonMode "always" shows the Wake button on every offline device; "verified" shows it only where wake readiness is proven. configureSettings must be false (Breeze does not change WOL settings yet). No featurePolicyId.`,
   containment: `{ version: 1, extraAllow: [], defaultTtlHours: 72, deadManMinutes: 0, remoteRelay: true, requireSignedReleaseToken: false } — strict inline-only containment configuration (not consumed yet); version is required, other fields default as shown. No featurePolicyId. defaultTtlHours: integer 1..720; deadManMinutes: 0 or integer 15..1440. extraAllow: at most 32 strict { host? (DNS name), cidr?, proto: "tcp"|"udp"|"udp+tcp", ports: 1..16 unique integers 1..65535, label: trimmed 1..100 characters }; exactly one of host/cidr, no wildcard or localhost hosts, loopback networks, IPv4 prefixes shorter than /8, or IPv6 prefixes shorter than /32.`,
   system_protection: `{ beforePatching: true, beforeScripts: false, beforeSoftwareInstall: false, labelPrefix: 'Breeze' } — inline-only Windows System Restore checkpoint toggles. Strict: unknown keys are rejected, so there is no onFailure/abort setting. beforePatching defaults to true (matches existing agent behaviour); the other two default to false (opt-in). labelPrefix is 1..64 characters with no control characters. A checkpoint is best-effort and not a backup: Windows may throttle or later remove it.`,
 };
@@ -416,9 +436,8 @@ function shapeEffectiveConfig(
     // The compact default page drops sourceTargetId: inheritanceChain carries
     // the (level, target, policy) triple for every winning assignment, and one
     // id per feature type is what kept the page from fitting the chat budget.
-    // #10397: the stored maintenance settings cannot say which day a window
-    // opens (weekly = Sunday, monthly = the 1st) and a blank windowStart means
-    // midnight, not "never". Ship the schedule the evaluator runs beside them.
+    // #10397: a blank windowStart means midnight, not "never", and an absent
+    // dayOfWeek / dayOfMonth (#9574) means Sunday / the 1st. Ship the schedule the evaluator runs beside them.
     // Described from the same inlineSettings blob shown next to it, so the two
     // can never contradict each other on the page.
     const effectiveSchedule = opts.includeSettings && featureType === 'maintenance'
@@ -471,10 +490,11 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
       const { limit, offset, fingerprint } = page;
 
       const conditions: SQL[] = [];
-      // Dual-axis visibility (#1724): a partner-scoped caller must also see
-      // partner-OWNED policies (org_id NULL), which auth.orgCondition alone
-      // excludes. policyAccessCondition is the same reader the HTTP routes use.
-      const oc = policyAccessCondition(auth);
+      // Dual-axis visibility (#1724), under the read rule (W03a): the
+      // MSP-managed policies that apply to one of the caller's orgs, and every
+      // one of them for a full-access partner. policyReadCondition is the same
+      // reader GET /configuration-policies uses.
+      const oc = policyReadCondition(auth);
       if (oc) conditions.push(oc);
       if (typeof input.status === 'string') {
         conditions.push(eq(configurationPolicies.status, input.status as 'active' | 'inactive' | 'archived'));
@@ -594,7 +614,16 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
         remove: input.remove as string[] | undefined,
       };
 
-      const result = await previewEffectiveConfig(deviceId, changes, auth);
+      let result;
+      try {
+        result = await previewEffectiveConfig(deviceId, changes, auth);
+      } catch (err) {
+        // An added policy the caller may not read (W03a).
+        if (err instanceof PolicyNotReadableError) {
+          return JSON.stringify({ error: 'Configuration policy not found or access denied' });
+        }
+        throw err;
+      }
       if (!result) return JSON.stringify({ error: 'Device not found or access denied' });
       return JSON.stringify(result);
     }),
@@ -677,6 +706,15 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
       const siteAuth = await authorizeAssignmentTarget(auth, input.level as any, targetId);
       if (!siteAuth.valid) {
         return JSON.stringify({ error: siteAuth.error });
+      }
+
+      // #12594: same rule as the route's checkAddLevel (assignmentGates.ts):
+      // the policy's OWN helper link (not the parent's) carrying branding
+      // refuses a site, device group or device assignment.
+      const ownLinks = await listFeatureLinks(policy.id);
+      const policyHasBranding = ownLinks.some((l) => l.featureType === 'helper' && hasHelperBranding(l.inlineSettings));
+      if (!assignmentWriteAllowed(input.level as string, policyHasBranding)) {
+        return JSON.stringify({ error: HELPER_BRANDING_ASSIGNMENT_REFUSAL });
       }
 
       // #5511 W02 (contract D4): assigning a policy whose effective warranty
@@ -809,7 +847,8 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
     },
     handler: safeHandler('get_configuration_policy', async (input, auth) => {
       const policyId = input.policyId as string;
-      const policy = await getConfigPolicy(policyId, auth);
+      // The read predicate (W03a), as GET /configuration-policies/:id uses.
+      const policy = await getConfigPolicy(policyId, auth, { access: 'read' });
       if (!policy) return JSON.stringify({ error: 'Configuration policy not found or access denied' });
 
       const featureLinks = await listFeatureLinks(policyId);
@@ -818,8 +857,11 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
       return JSON.stringify({
         policy,
         featureLinks,
+        // The honest total (plan D2). The rows go through the same filter as
+        // GET /:id/assignments: the caller's organizations, then its site and
+        // device ceiling.
         assignmentCount: assignments.length,
-        assignments,
+        assignments: await filterLegibleAssignments(auth, policy, assignments),
       });
     }),
   });
@@ -1013,10 +1055,10 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
       const action = input.action as string;
 
       if (action === 'summary') {
-        // Get all config policies the caller can see — org-owned AND partner-wide
-        // (org_id NULL) for partner-scoped callers, via the dual-axis reader.
+        // Get all config policies the caller can see — org-owned AND the
+        // partner-wide (org_id NULL) ones the read rule admits (W03a).
         const conditions: SQL[] = [];
-        const oc = policyAccessCondition(auth);
+        const oc = policyReadCondition(auth);
         if (oc) conditions.push(oc);
 
         const policies = await db
@@ -1080,8 +1122,8 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
         if (!input.policyId) return JSON.stringify({ error: 'policyId is required for status' });
         const policyId = input.policyId as string;
 
-        // Verify access to this policy
-        const policy = await getConfigPolicy(policyId, auth);
+        // Verify access to this policy (a read: the read predicate, W03a)
+        const policy = await getConfigPolicy(policyId, auth, { access: 'read' });
         if (!policy) return JSON.stringify({ error: 'Configuration policy not found or access denied' });
 
         // Get feature links for this policy
@@ -1114,7 +1156,10 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
               // (status + `details`) and the tool takes no deviceId, so the
               // declarative gate never runs. `undefined` for an unrestricted
               // caller — no narrowing.
-              deviceScopeCondition(auth, automationPolicyCompliance.deviceId)
+              deviceScopeCondition(auth, automationPolicyCompliance.deviceId),
+              // Site axis, independent of the device pin: a site-restricted
+              // tech reads only its own sites' device rows, as `summary` counts.
+              complianceSiteCondition(auth.allowedSiteIds)
             )
           )
           .limit(limit);
@@ -1122,7 +1167,7 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
         return JSON.stringify({
           policyId,
           policyName: policy.name,
-          devices: rows,
+          devices: rows.map((row) => ({ ...row, details: withoutObservedStateValues(row.details) })),
           showing: rows.length,
         });
       }
@@ -1271,8 +1316,18 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
           });
         }
 
+        // #12594: same Helper branding check as the HTTP route (featureLinks.ts).
+        if (featureType === 'helper') {
+          const refusal = await helperBrandingToolRefusal(configPolicyId, input.inlineSettings);
+          if (refusal) return refusal;
+        }
+
         if (featureType === 'containment' && input.featurePolicyId) {
           return JSON.stringify({ error: 'containment is inline-only; featurePolicyId must not be set' });
+        }
+
+        if (featureType === 'wake_on_lan' && input.featurePolicyId) {
+          return JSON.stringify({ error: 'wake_on_lan is inline-only; featurePolicyId must not be set' });
         }
 
         if (featureType === 'security_agents') {
@@ -1332,8 +1387,18 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
         const featureLinkId = input.featureLinkId as string | undefined;
         if (!featureLinkId) return JSON.stringify({ error: 'featureLinkId is required for update' });
 
+        // #12594: same Helper branding check as the HTTP route (featureLinks.ts).
+        if (existingFeatureType === 'helper' && input.inlineSettings !== undefined) {
+          const refusal = await helperBrandingToolRefusal(configPolicyId, input.inlineSettings);
+          if (refusal) return refusal;
+        }
+
         if (existingFeatureType === 'containment' && input.featurePolicyId) {
           return JSON.stringify({ error: 'containment is inline-only; featurePolicyId must not be set' });
+        }
+
+        if (existingFeatureType === 'wake_on_lan' && input.featurePolicyId) {
+          return JSON.stringify({ error: 'wake_on_lan is inline-only; featurePolicyId must not be set' });
         }
 
         if (existingFeatureType === 'security_agents') {
@@ -1406,6 +1471,20 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
       return JSON.stringify({ error: `Unknown action: ${action}` });
     }),
   });
+}
+
+/**
+ * #12594: the HTTP route's write-time Helper branding check (featureLinks.ts,
+ * add and update): invalid values are refused with their details, and branding
+ * is refused on a policy that has a site, device group or device assignment.
+ * Clearing (null or {}) stays allowed. Settings without a `branding` key skip
+ * the assignment lookup, since brandingWriteError would pass them anyway.
+ */
+async function helperBrandingToolRefusal(configPolicyId: string, inlineSettings: unknown): Promise<string | null> {
+  if (typeof inlineSettings !== 'object' || inlineSettings === null || !('branding' in inlineSettings)) return null;
+  const levels = (await listAssignments(configPolicyId)).map((a) => a.level);
+  const err = brandingWriteError(inlineSettings, levels);
+  return err ? JSON.stringify({ error: err.error, details: err.details }) : null;
 }
 
 /**

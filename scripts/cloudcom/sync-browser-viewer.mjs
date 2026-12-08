@@ -49,7 +49,7 @@ while (pending.length) {
     pending.push(relative(source, file).replaceAll('\\', '/'));
   }
   const adapter = relative(dirname(resolve(target, name)), resolve(target, '../platform')).replaceAll('\\', '/');
-  content = content.replaceAll('@tauri-apps/api/core', adapter).replaceAll('@tauri-apps/plugin-clipboard-manager', adapter);
+  content = content.replaceAll('@tauri-apps/api/core', adapter).replaceAll('@tauri-apps/plugin-clipboard-manager', adapter).replaceAll('@tauri-apps/api/webviewWindow', adapter);
   if (name === 'lib/devicePrefs.ts') content = applyBrowserDevicePrefs(content);
   if (/\bfetch\(|= fetch\b/.test(content)) {
     const network = relative(dirname(resolve(target, name)), resolve(target, '../browserFetch')).replaceAll('\\', '/');

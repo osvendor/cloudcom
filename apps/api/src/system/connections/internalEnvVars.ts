@@ -39,6 +39,10 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   AGENT_EVENTLOG_MAX_BYTES_PER_DEVICE_PER_DAY: 'agent ingest quota knob',
   AGENT_EVENTLOG_MAX_BYTES_PER_ORG_PER_DAY: 'agent ingest quota knob',
   AGENT_EVENTLOG_MAX_ROWS_PER_ORG_PER_DAY: 'agent ingest quota knob',
+  AGENT_HEALTH_OBSERVATION_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
+  AGENT_HEALTH_OBSERVATION_RETENTION_DAYS: 'data retention window',
+  AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE: 'retention enforcement switch',
+  AGENT_HEALTH_OBSERVATION_RETENTION_MAX_BATCHES: 'retention sweep batch knob',
   AGENT_LOG_MAX_BYTES_PER_DEVICE_PER_DAY: 'agent ingest quota knob',
   AGENT_LOG_MAX_BYTES_PER_ORG_PER_DAY: 'agent ingest quota knob',
   AGENT_LOG_MAX_ROWS_PER_DEVICE_PER_DAY: 'agent ingest quota knob',
@@ -76,6 +80,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   AI_TRANSCRIPT_SWEEPER_ENABLED: 'job toggle',
   AI_TRANSCRIPT_SWEEPER_GRACE_HOURS: 'transcript sweep grace window',
   AI_TOOL_SEARCH: 'AI chat tool-search override (auto/on/off)',
+  AI_TOOL_EXAMPLES: 'AI tool input-examples bridge (auto/off); accepted, no effect until W03',
   AI_TOOL_INDEX: 'AI chat system-prompt tool index (lazy/full)',
   // ALERT_*
   ALERT_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
@@ -125,9 +130,13 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   BACKUP_GC_MANIFESTLESS_PREFIX_MAX_AGE_MS: 'timing knob',
   BACKUP_GC_MAX_DELETES_PER_RUN: 'worker throughput knob',
   BACKUP_GC_ORPHAN_MANIFEST_MAX_AGE_MS: 'timing knob',
+  BACKUP_INDEX_DELTA_PUBLISH: 'snapshot file index format rollout switch: off (default) | canary | on',
+  BACKUP_INDEX_DELTA_PUBLISH_ORG_IDS: 'comma-separated org UUIDs that publish the delta index format when BACKUP_INDEX_DELTA_PUBLISH=canary',
   BACKUP_LOCAL_ROOT: 'filesystem path (operator root for API-side local backup storage)',
   BACKUP_PUBLISH_MARGIN_MS: 'timing knob',
   BACKUP_RESTORE_PIN_LINGER_MS: 'timing knob',
+  BACKUP_SNAPSHOT_CLEANUP_CRON: 'job schedule override',
+  BACKUP_SNAPSHOT_CLEANUP_TIME_BUDGET_MS: 'worker run budget knob',
   // BINARY_*
   BINARY_CHECKSUM_MANIFEST: 'binary checksum manifest override',
   BINARY_VERSION_FILE: 'build metadata path',
@@ -154,10 +163,13 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   BREEZE_INTEGRATION_ALLOW_LEDGER_DRIFT: 'test harness (testUtils)',
   BREEZE_INTEGRATION_LOCK_NOWAIT: 'test harness (testUtils)',
   BREEZE_LEGACY_ALERTING_SWEEP: 'boot sweep opt-out (legacy alerting retirement)',
+  BREEZE_BROWSER_DESKTOP_ENABLED: 'browser remote desktop rollout flag (#9557, removed after the lab leg)',
   BREEZE_OEM_UPDATES_DISABLED_LANES: 'vendor update per-lane kill switch (#11065)',
   BREEZE_OEM_UPDATES_ENABLED: 'vendor update rollout flag (#11065, dark by default)',
   BREEZE_OEM_UPDATES_LAB_DEVICE_IDS: 'vendor update lab-device gate override (refused in production)',
   BREEZE_OEM_UPDATES_PARTNER_ALLOWLIST: 'vendor update rollout allowlist (#11065)',
+  BREEZE_VENDOR_CANARY_DISABLED: 'vendor canary feature:vendor kill switch (#11065 observe-first)',
+  BREEZE_VENDOR_CANARY_PARTNER_IDS: 'vendor canary partner list (#11065 observe-first, empty = off)',
   BREEZE_PLATFORM_ADMINS: 'platform-admin bootstrap list',
   BREEZE_REGION: 'hosted topology label',
   BREEZE_ROLE: 'process role (api/worker)',
@@ -286,6 +298,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   // HEARTBEAT_*
   HEARTBEAT_RETAIN_STATE_ENABLED: 'heartbeat retain-state rollout kill switch',
   AGENT_ECH_ENABLED: 'agent ECH (encrypted client hello) kill switch',
+  TPM_ATTESTATION_ENABLED: 'agent TPM EK attestation rollout switch',
   // HELPER_*
   HELPER_BINARY_DIR: 'filesystem path',
   HELPER_SCREENSHOT_RATE_LIMIT: 'rate limit knob',
@@ -320,6 +333,8 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   IP_HISTORY_RETENTION_MAX_BATCHES: 'retention sweep batch knob',
   // IS_*
   IS_HOSTED: 'shown as report.deployMode',
+  // LEARNED_*
+  LEARNED_NETWORKS_INGEST_ENABLED: 'learned networks heartbeat ingest kill switch (default on)',
   // LLM_*
   LLM_EGRESS_EVENTS_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
   LLM_EGRESS_EVENTS_RETENTION_DAYS: 'data retention window',
@@ -372,6 +387,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   MCP_TASK_POLL_INTERVAL_MS: 'timing knob',
   MCP_TASK_TTL_GRACE_MS: 'timing knob',
   MCP_TOOLS_LIST_PAGE_SIZE: 'paging knob',
+  MCP_TOOL_LIST_DEFAULT: 'tool list presentation default',
   MCP_UNKNOWN_SESSION_ALERT_THRESHOLD: 'alert threshold',
   // METRICS_*
   METRICS_ACTIVE_DEVICE_WINDOW_SECONDS: 'timing knob',
@@ -456,6 +472,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   PARTNER_API_TICKET_WRITE_RATE_LIMIT_PER_HOUR: 'rate limit knob',
   PARTNER_MEETING_URL: 'partner onboarding copy link',
   PARTNER_TRUST_MODE: 'hosted partner trust mode',
+  PARTNER_TRUST_FRAUD_FLAGS_ENABLED: 'hosted billing fraud flag consumer (billing#51)',
   // PATH
   PATH: 'OS env passed to the Agent SDK CLI by a dev spike script',
   // PATCH_*
@@ -471,6 +488,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   // PORTAL_*
   PORTAL_COOKIE_FORCE_SECURE: 'cookie policy override',
   PORTAL_COOKIE_SAME_SITE: 'cookie policy override',
+  PORTAL_DIRECTORY_DEPROVISION_ENFORCE: 'directory deprovisioning enforce switch (portal registration W8, report-only when unset)',
   PORTAL_SELF_REGISTRATION_ENABLED: 'portal self-registration deployment kill switch (portal registration W6, on by default)',
   PORTAL_STATE_BACKEND: 'portal rate-limit store selector',
   // PRE_*
@@ -546,6 +564,17 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   AUTH_SESSION_RETENTION_ENFORCE: 'retention enforcement switch',
   NETWORK_CHANGE_EVENT_RETENTION_DAYS: 'data retention window',
   NETWORK_CHANGE_EVENT_RETENTION_ENFORCE: 'retention enforcement switch',
+  // #4342 W6.c second-pass targets: report-only by construction, window only.
+  SSO_SESSION_RETENTION_DAYS: 'data retention window',
+  C2C_CONSENT_SESSION_RETENTION_DAYS: 'data retention window',
+  TUNNEL_SESSION_RETENTION_DAYS: 'data retention window',
+  UNIFI_SYNC_RUN_RETENTION_DAYS: 'data retention window',
+  FLEET_REMEDIATION_RUN_RETENTION_DAYS: 'data retention window',
+  TICKET_IMPORT_RUN_RETENTION_DAYS: 'data retention window',
+  TOPOLOGY_DIAGNOSTIC_RUN_RETENTION_DAYS: 'data retention window',
+  AUDIT_BASELINE_RESULT_RETENTION_DAYS: 'data retention window',
+  PERIPHERAL_POLICY_DELIVERY_EVENT_RETENTION_DAYS: 'data retention window',
+  ML_FEEDBACK_EVENT_RETENTION_DAYS: 'data retention window',
   HISTORY_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
   HISTORY_RETENTION_MAX_BATCHES: 'retention sweep batch knob',
   WAKE_ATTEMPT_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
@@ -633,6 +662,10 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   // SOFTWARE_*
   SOFTWARE_INSTALL_REMEDIATION_MAX_ATTEMPTS: 'remediation retry limit',
   SOFTWARE_INSTALL_REMEDIATION_MAX_PER_PASS: 'worker throughput knob',
+  SOFTWARE_INVENTORY_OBSERVATION_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
+  SOFTWARE_INVENTORY_OBSERVATION_RETENTION_DAYS: 'data retention window',
+  SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE: 'retention enforcement switch',
+  SOFTWARE_INVENTORY_OBSERVATION_RETENTION_MAX_BATCHES: 'retention sweep batch knob',
   SOFTWARE_REMEDIATION_REQUEST_CLEANUP_ENABLED: 'cleanup job toggle',
   SOFTWARE_REMEDIATION_REQUEST_RETENTION_HOURS: 'data retention window',
   SOFTWARE_UPLOAD_SESSION_CLEANUP_ENABLED: 'cleanup job toggle',
@@ -658,7 +691,9 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   TICKET_IMPORT_MAX_BYTES_PER_HOUR: 'rate limit knob',
   TICKET_IMPORT_MAX_CLOCK_SKEW_MS: 'timing knob',
   TICKET_IMPORT_MAX_ISSUES_PER_RUN: 'report size cap',
+  TICKET_IMPORT_MAX_TICKET_ARTICLES: 'size cap',
   TICKET_IMPORT_MAX_TICKET_BYTES: 'size cap',
+  TICKET_IMPORT_MAX_TICKET_READ_BYTES: 'size cap',
   TICKET_IMPORT_SLICE_MS: 'timing knob',
   TICKET_IMPORT_SOURCE_CONCURRENCY: 'outbound concurrency knob',
   TICKET_IMPORT_SOURCE_TIMEOUT_MS: 'timing knob',

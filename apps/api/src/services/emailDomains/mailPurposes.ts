@@ -88,6 +88,9 @@ export const MAIL_PURPOSES = {
   // Trust Center gated documents (#8770 W02d): a requester confirmed a request; MSP staff review it.
   // Send site: services/trustPage/access/emails.ts.
   'staff.trust_access_request': { lane: 'platform' },
+  // PAM (#11231): a pending elevation request is waiting for a decision; every
+  // permission holder for the org is told. Send site: services/pamElevationNotify.ts.
+  'staff.pam_elevation_request': { lane: 'platform' },
   // Connection health daily digest to MSP staff and grant owners (spec 2026-10-15 §4).
   // Send site: services/connectionHealth/digest.ts.
   'staff.connection_health_digest': { lane: 'platform' },
@@ -101,6 +104,11 @@ export const MAIL_PURPOSES = {
   // customer org's domain is no longer verified. Platform lane, like the entra
   // notice above. Send site: EmailService.sendPortalDomainVerificationLost.
   'partner.portal_domain_verification.lost': { lane: 'platform' },
+  // Portal registration W8 (#11385): Breeze tells a partner's admins that a
+  // customer org's directory deprovisioning run is held for their approval.
+  // Platform lane, like the W5 notice above. Send site:
+  // EmailService.sendPortalDirectoryHeld (services/portalDirectory/notify.ts).
+  'partner.portal_directory.held': { lane: 'platform' },
   'deployment.invite': { lane: 'platform' },
   'ticket.staff_notification': { lane: 'platform' },
 

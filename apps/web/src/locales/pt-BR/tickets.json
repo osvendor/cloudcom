@@ -86,7 +86,8 @@
     "checklistProgress": "{{done}}/{{total}} etapas",
     "checklistTitle": "Checklist: {{done}} de {{total}} etapas concluídas",
     "merged": "Mesclado",
-    "ageTitle": "Aberto em {{created}} · Atualizado em {{updated}}"
+    "ageTitle": "Aberto em {{created}} · Atualizado em {{updated}}",
+    "imported": "Importado"
   },
   "ticketArchivedList": {
     "emptyTitle": "Nenhum chamado arquivado.",
@@ -378,6 +379,7 @@
       "triage": "Ordem de triagem",
       "newest": "Mais recentes primeiro",
       "oldest": "Mais antigos primeiro",
+      "updated": "Atualizados recentemente",
       "due": "Data de vencimento"
     },
     "priority": {
@@ -445,7 +447,9 @@
         "paused": "SLA pausado, restam {{relative}}",
         "breached": "SLA violado"
       }
-    }
+    },
+    "importTickets": "Importar chamados",
+    "importedOnly": "Somente importados"
   },
   "ticketWorkbench": {
     "notFound": "Chamado não encontrado. Ele pode ter sido excluído ou você pode não ter acesso a ele.",
@@ -520,9 +524,17 @@
       "pickerLabel": "Chamado de destino",
       "searchPlaceholder": "Pesquisar por número ou assunto",
       "pickerHint": "Somente chamados abertos desta organização são listados, do mais antigo para o mais recente.",
+      "pickerHintAll": "Os tickets abertos, resolvidos e fechados desta organização são listados, do mais antigo para o mais recente.",
+      "includeClosed": "Incluir tickets resolvidos e fechados",
+      "reopenFirst": "{{number}} está fechado. Reabra-o antes de mesclar nele, para que as respostas continuem sendo associadas corretamente.",
+      "reopen": "Reabrir {{number}}",
+      "reopening": "Reabrindo…",
+      "reopened": "{{number}} foi reaberto.",
+      "reopenFailed": "Não foi possível reabrir o ticket.",
       "loading": "Carregando chamados…",
       "candidatesFailed": "Não foi possível carregar os chamados. Feche a caixa de diálogo e tente novamente.",
       "noCandidates": "Não há outros chamados abertos nesta organização.",
+      "noCandidatesAll": "Nenhum outro ticket nesta organização.",
       "previewLoading": "Verificando a mesclagem…",
       "previewFailed": "Não foi possível verificar esta mesclagem. Escolha o chamado novamente para tentar outra vez.",
       "side": {

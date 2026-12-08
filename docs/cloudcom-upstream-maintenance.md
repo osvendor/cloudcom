@@ -1,5 +1,40 @@
 # CloudCom upstream maintenance
 
+## Upstream v0.131.0 intake — candidate 0.131.5 (2026-12-08)
+
+This candidate integrates released upstream commit
+`b9ad270fb6a12c04a6f9c2f8d6bb4ef600017504`, including v0.130.0.
+It is not evidence of production activation. Keep native baseline 0.129.5
+until separately verified Windows canary and signed promotion.
+
+Adopt upstream process-sample rollup materialization and timestamp-bound casts
+(#12583). Retain the fork's queue-wide cooldown, admission bounds, alert
+deduplication, prepared policy reads and disconnected UniFi backoff: the query
+optimization does not replace those scheduling or isolation protections.
+
+Compose upstream UniFi multi-key support, PAM execution linkage, support-code
+reissue, true script exit codes and desktop lifecycle fixes with CloudCom's
+authorization, managed remote access and credential capture. Extension hosts
+provide both upstream fetch and the existing organization-pinned request API.
+Regenerate the browser desktop modules from the upgraded viewer; native-window
+cleanup is a browser no-op because confirmed server session closure owns it.
+Preserve the custom Windows artifact source and existing signing trust.
+
+There are 45 new core migrations and no edited existing migrations. Rehearse
+the portal Entra identity final backfill with conflict and half-pair checks,
+tenant isolation and repeated migration execution against a fresh restored
+database. Review inactive security integration secret cleanup and changed
+empty policy override semantics. Preserve credential ciphertext, native
+admission, policy assignments and extension migrations. Rollback requires the
+matching database/configuration backup, not only previous images.
+
+The deployed 0.129 API overlay is already integrated in the source and must
+be removed during the reviewed cutover. Preserve private Exchange mounts,
+managed viewer downloads, Redis capacity and dedicated-server load guards.
+The four CloudCom workflows remain authoritative; inherited workflows stay
+retired. Focused tests, exact-commit CI, restored-data rehearsal and native
+acceptance are recorded separately; none are implied by this register entry.
+
 ## Upstream v0.129.0 intake — candidate 0.129.5 (2026-11-17)
 
 This intake targets upstream `cdea593bbfc0bfd6dc12373b437a36ea005e67ca`

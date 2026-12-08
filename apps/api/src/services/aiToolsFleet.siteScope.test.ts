@@ -102,7 +102,7 @@ function makeAuth(allowedSiteIds?: string[]): AuthContext {
   return {
     principal: { kind: 'user_session' },
     user: { id: 'u1', email: 'a@b.c', name: 'A', isPlatformAdmin: false },
-    token: {} as any, partnerId: null, orgId: 'org-1', scope: 'organization',
+    token: { mfa: true } as any, partnerId: null, orgId: 'org-1', scope: 'organization',
     accessibleOrgIds: ['org-1'], orgCondition: () => undefined, canAccessOrg: () => true,
     allowedSiteIds, canAccessSite: (s) => (!allowedSiteIds ? true : !!s && allowedSiteIds.includes(s)),
   };
@@ -145,10 +145,12 @@ describe('manage_patches — per-device site scoping', () => {
   });
 
   it('rollback denies a device owned but outside the caller site scope', async () => {
-    // rollback selects { id, siteId } for the single device; site is forbidden.
-    mockDb.select.mockReturnValue({
-      from: () => ({ where: () => ({ limit: () => Promise.resolve([{ id: 'd1', siteId: 'site-FORBIDDEN' }]) }) }),
-    });
+    // rollback reads the patch, then the device with its installed observation; site is forbidden.
+    mockDb.select
+      .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: () => Promise.resolve([{ id: 'p1' }]) }) }) })
+      .mockReturnValueOnce({
+        from: () => ({ leftJoin: () => ({ where: () => Promise.resolve([{ id: 'd1', orgId: 'org-1', siteId: 'site-FORBIDDEN', observationId: 'dp-1' }]) }) }),
+      });
     const r = await handlerFor('manage_patches')({ action: 'rollback', patchId: 'p1', deviceIds: ['d1'] }, makeAuth(['site-A']));
     expect(r).toContain('access denied');
     expect(mockDb.insert).not.toHaveBeenCalled();

@@ -17,8 +17,26 @@ async function gfetch(url: string, token: string, init: RequestInit): Promise<Re
   return res;
 }
 
-/** Threaded reply from the support mailbox: createReply -> set body -> send. */
-export async function sendThreadedReply(t: GraphSendTarget, originalMessageId: string, html: string, to: string, subject: string): Promise<void> {
+export interface ThreadedReplyOptions {
+  /**
+   * Replace Graph's default `RE: <original subject>` on the draft. Only the
+   * autoresponse sets this (its rendered template subject carries the ticket
+   * token); technician replies leave it unset and keep `RE:`.
+   */
+  subject?: string;
+  /** Explicit envelope for the fork support-mailbox routing. */
+  to?: string;
+}
+
+/** Threaded reply from the support mailbox: createReply -> set body (and optional subject) -> send. */
+export async function sendThreadedReply(
+  t: GraphSendTarget,
+  originalMessageId: string,
+  html: string,
+  optsOrTo?: ThreadedReplyOptions | string,
+  legacySubject?: string,
+): Promise<void> {
+  const opts = typeof optsOrTo === 'string' ? { to: optsOrTo, subject: legacySubject } : optsOrTo;
   const token = await getMailboxToken(t.tenantId);
   const base = `${GRAPH}/users/${encodeURIComponent(t.mailbox)}/messages`;
 
@@ -30,8 +48,11 @@ export async function sendThreadedReply(t: GraphSendTarget, originalMessageId: s
 
   await gfetch(`${base}/${encodeURIComponent(draft.id)}`, token, {
     method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ body: { contentType: 'HTML', content: html }, subject,
-      toRecipients: [{ emailAddress: { address: to } }], ccRecipients: [], bccRecipients: [], }),
+    body: JSON.stringify({
+      ...(opts?.subject ? { subject: opts.subject } : {}),
+      ...(opts?.to ? { toRecipients: [{ emailAddress: { address: opts.to } }], ccRecipients: [], bccRecipients: [] } : {}),
+      body: { contentType: 'HTML', content: html },
+    }),
   });
 
   await gfetch(`${base}/${encodeURIComponent(draft.id)}/send`, token, {

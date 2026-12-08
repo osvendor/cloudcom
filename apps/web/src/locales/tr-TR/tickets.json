@@ -86,7 +86,8 @@
     "checklistProgress": "{{done}}/{{total}} adım",
     "checklistTitle": "Kontrol listesi: {{total}} adımın {{done}} tanesi tamamlandı",
     "merged": "Birleştirildi",
-    "ageTitle": "Açılış {{created}} · Güncelleme {{updated}}"
+    "ageTitle": "Açılış {{created}} · Güncelleme {{updated}}",
+    "imported": "İçe aktarıldı"
   },
   "ticketArchivedList": {
     "emptyTitle": "Arşivlenmiş bilet yok.",
@@ -378,6 +379,7 @@
       "triage": "Triyaj sırası",
       "newest": "Önce en yeni",
       "oldest": "Önce en eski",
+      "updated": "Son güncellenen",
       "due": "Son tarih"
     },
     "priority": {
@@ -445,7 +447,9 @@
         "paused": "SLA duraklatıldı, {{relative}} kaldı",
         "breached": "SLA ihlal edildi"
       }
-    }
+    },
+    "importTickets": "Biletleri içe aktar",
+    "importedOnly": "Yalnızca içe aktarılanlar"
   },
   "ticketWorkbench": {
     "notFound": "Bilet bulunamadı. Silinmiş olabilir veya erişiminiz olmayabilir.",
@@ -520,9 +524,17 @@
       "pickerLabel": "Hedef bilet",
       "searchPlaceholder": "Numaraya veya konuya göre ara",
       "pickerHint": "Yalnızca bu kuruluşun açık biletleri, en eskiden başlayarak listelenir.",
+      "pickerHintAll": "Bu kuruluştaki açık, çözülmüş ve kapatılmış talepler, en eskiden başlayarak listelenir.",
+      "includeClosed": "Çözülmüş ve kapatılmış talepleri dahil et",
+      "reopenFirst": "{{number}} kapatılmış. Yanıtların doğru eşleşmesi için içine birleştirmeden önce yeniden açın.",
+      "reopen": "{{number}} talebini yeniden aç",
+      "reopening": "Yeniden açılıyor…",
+      "reopened": "{{number}} yeniden açıldı.",
+      "reopenFailed": "Talep yeniden açılamadı.",
       "loading": "Biletler yükleniyor…",
       "candidatesFailed": "Biletler yüklenemedi. İletişim kutusunu kapatıp tekrar deneyin.",
       "noCandidates": "Bu kuruluşta başka açık bilet yok.",
+      "noCandidatesAll": "Bu kuruluşta başka talep yok.",
       "previewLoading": "Birleştirme kontrol ediliyor…",
       "previewFailed": "Bu birleştirme kontrol edilemedi. Yeniden denemek için bileti tekrar seçin.",
       "side": {

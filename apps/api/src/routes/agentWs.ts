@@ -8,7 +8,7 @@ import { handlePortalRemoteAgentResult } from '../services/portalRemoteAgent';
 import { applyProbeResult, parseProbeCommandId } from '../services/assetProbe';
 import { eq, and, or, ne, notInArray, sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'crypto';
-import { db, withDbAccessContext, withDbTransaction, withSystemDbAccessContext, runOutsideDbContext } from '../db';
+import { db, withDbAccessContext, withDbTransaction, withSystemDbAccessContext, runAfterDbContextCommit, runOutsideDbContext } from '../db';
 import { dbWriteExpectingRows } from '../db/dbWriteExpectingRows';
 import { commandCasPriorStatusTags } from '../services/commandCasDiagnostics';
 import { devices, deviceCommands, discoveryJobs, scriptExecutions, scriptExecutionBatches, remoteSessions, backupJobs, restoreJobs, tunnelSessions, supportSessions, organizations } from '../db/schema';
@@ -24,7 +24,11 @@ import {
   settleDesktopStreamStart,
 } from './desktopWs';
 import { handleTunnelDataFromAgent, isTunnelOwnedByAgent, registerTunnelOwnership } from './tunnelWs';
-import { enqueueDiscoveryResults, type DiscoveredHostResult, type DeviceAdjacency } from '../jobs/discoveryWorker';
+import type { DiscoveredHostResult, DeviceAdjacency } from '../jobs/discoveryWorker';
+import { verifiedNetworkSchema, type VerifiedNetwork } from '@breeze/shared';
+import { lockSitesForNetworkGate } from '../services/learnedNetworks/siteLock';
+import { attemptFromRecord, verifyDiscoveryResult } from '../services/learnedNetworks/verify';
+import { GATE_FAILURE_MESSAGES } from '../services/learnedNetworks/messages';
 import { enqueueBackupResults } from '../jobs/backupWorker';
 import { deviceHasBackupCatchUp, dispatchBackupCatchUpJobs } from '../jobs/backupCatchUp';
 import { enqueueSnmpPollResults, type SnmpMetricResult } from '../jobs/snmpWorker';
@@ -119,7 +123,12 @@ import {
   MAX_AGENT_COMMAND_ID_LENGTH,
   MAX_COMMAND_RESULT_BYTES,
 } from './agents/schemas';
-import { recordSnmpPollFailure, commandResultHandlers, normalizeDiscoveryHosts } from '../services/commandResultHandlers';
+import {
+  recordSnmpPollFailure,
+  commandResultHandlers,
+  deliverDiscoveryResults,
+  type CommandResultAfterCommit,
+} from '../services/commandResultHandlers';
 
 import { terminalPayloadErasureSet } from '../services/sensitiveCommandPayload';
 import { applyCommandAutomationTerminal } from '../services/automationTerminalEvidence';
@@ -936,7 +945,9 @@ const ipHistoryEntrySchema = z.object({
   dnsServers: z.array(z.string().max(45)).max(8).optional()
 });
 
-const heartbeatMessageSchema = z.object({
+// Exported for agentWs.heartbeatSchema.test.ts: it pins that this message does not carry networkAttachmentsV1
+// (learned networks plan call 2: the learner runs on the REST heartbeat only).
+export const heartbeatMessageSchema = z.object({
   type: z.literal('heartbeat'),
   timestamp: z.number(),
   ipHistoryUpdate: z.object({
@@ -993,6 +1004,16 @@ const revocationLeaseRenewSchema = z.object({
    * renewals send none, and older agents do not send it at all.
    */
   syncNonce: z.string().min(1).max(64).optional(),
+  /**
+   * #11840: the agent's own monotonic reading (ms) when it queued this
+   * request, opaque to the server. Echoed on a renewed answer so the agent
+   * measures the lease from when it ASKED: the decision came after that, so
+   * no delay on the way can stretch the lease past what was granted. A bad
+   * value is dropped rather than failing the renew — losing the renewal would
+   * push the session into its grace window — and the agent then measures
+   * from receipt. Older agents send none.
+   */
+  renewAnchor: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional().catch(undefined),
 });
 
 // #3578: in-flight stage for a command the agent is executing (agent side:
@@ -1494,7 +1515,16 @@ async function updateDeviceStatus(agent: OwnDeviceRowIdentity, status: 'online' 
 export async function processOrphanedCommandResult(
   agentId: string,
   authenticatedDeviceId: string,
-  result: z.infer<typeof commandResultSchema>
+  result: z.infer<typeof commandResultSchema>,
+  options: {
+    /**
+     * #12502: receives queue work owed once the caller's transaction commits
+     * (an accepted discovery result's enqueue), for the caller to await after
+     * that commit. Without it, the work is registered with
+     * runAfterDbContextCommit on the caller's context.
+     */
+    afterCommit?: (work: CommandResultAfterCommit) => void;
+  } = {},
 ): Promise<void> {
   // #2434 chokepoint: redact agent-supplied error/stderr ONCE at ingest so
   // every persistence branch below (discovery job errors, tunnel session
@@ -1870,7 +1900,9 @@ export async function processOrphanedCommandResult(
       orgId: discoveryJobs.orgId,
       siteId: discoveryJobs.siteId,
       agentId: discoveryJobs.agentId,
-      status: discoveryJobs.status
+      status: discoveryJobs.status,
+      profileId: discoveryJobs.profileId,
+      networkDispatch: discoveryJobs.networkDispatch
     })
     .from(discoveryJobs)
     .where(eq(discoveryJobs.id, result.commandId))
@@ -1893,16 +1925,59 @@ export async function processOrphanedCommandResult(
       return;
     }
     console.log(`[AgentWs] Processing discovery result for job ${discoveryJob.id} from agent ${agentId}`);
-    try {
-      const discoveryData = result.result as {
-        jobId?: string;
-        hosts?: DiscoveredHostResult[];
-        hostsScanned?: number;
-        hostsDiscovered?: number;
-        adjacency?: DeviceAdjacency[];
-      } | undefined;
+    const discoveryData = result.result as {
+      jobId?: string;
+      hosts?: DiscoveredHostResult[];
+      hostsScanned?: number;
+      hostsDiscovered?: number;
+      adjacency?: DeviceAdjacency[];
+      verifiedNetwork?: unknown;
+    } | undefined;
 
-      if (result.status !== 'completed' || !discoveryData?.hosts) {
+    // Learned networks (#12369 spec §8.2-8.4). Both run before the try below and
+    // outside any catch, so a failed lock or read fails the transaction instead of
+    // being caught next to a later write.
+    // A guarded refusal is recorded with its code; nothing was scanned or kept.
+    if (result.status === 'failed' && (result.errorCode === 'network_mismatch' || result.errorCode === 'network_changed')) {
+      const code = result.errorCode;
+      await db
+        .update(discoveryJobs)
+        .set({
+          status: 'failed',
+          completedAt: new Date(),
+          errors: { code, message: GATE_FAILURE_MESSAGES[code] },
+          updatedAt: new Date()
+        })
+        .where(and(eq(discoveryJobs.id, discoveryJob.id), eq(discoveryJobs.status, 'running')));
+      console.warn(`[AgentWs] Discovery job ${discoveryJob.id} refused by the agent's network guard: ${code}`);
+      return;
+    }
+    // A result with hosts is checked against the attempt record and the current
+    // state before anything is enqueued.
+    let verifiedNetwork: VerifiedNetwork | undefined;
+    if (result.status === 'completed' && discoveryData?.hosts) {
+      await lockSitesForNetworkGate([discoveryJob.siteId], 'shared');
+      const verification = await verifyDiscoveryResult({
+        orgId: discoveryJob.orgId,
+        siteId: discoveryJob.siteId,
+        profileId: discoveryJob.profileId,
+        attempt: attemptFromRecord(discoveryJob.networkDispatch),
+        verifiedNetwork: discoveryData.verifiedNetwork,
+      });
+      if (!verification.ok) {
+        await db
+          .update(discoveryJobs)
+          .set({ status: 'failed', completedAt: new Date(), errors: verification.error, updatedAt: new Date() })
+          .where(and(eq(discoveryJobs.id, discoveryJob.id), eq(discoveryJobs.status, 'running')));
+        console.warn(`[AgentWs] Discarding unverified discovery result for job ${discoveryJob.id}`);
+        return;
+      }
+      const parsedNetwork = verifiedNetworkSchema.safeParse(discoveryData.verifiedNetwork);
+      verifiedNetwork = parsedNetwork.success ? parsedNetwork.data : undefined;
+    }
+
+    if (result.status !== 'completed' || !discoveryData?.hosts) {
+      try {
         const errorMsg = result.error || result.stderr || `Agent returned status: ${result.status}`;
         await db
           .update(discoveryJobs)
@@ -1914,61 +1989,56 @@ export async function processOrphanedCommandResult(
           })
           .where(and(eq(discoveryJobs.id, discoveryJob.id), eq(discoveryJobs.status, 'running')));
         console.warn(`[AgentWs] Discovery job ${discoveryJob.id} failed: ${errorMsg}`);
-        return;
+      } catch (err) {
+        console.error(`[AgentWs] Failed to process discovery results for ${agentId}:`, err);
+        captureException(err);
+        try {
+          await db
+            .update(discoveryJobs)
+            .set({
+              status: 'failed',
+              completedAt: new Date(),
+              errors: { message: err instanceof Error ? err.message : 'Failed to enqueue discovery results' },
+              updatedAt: new Date()
+            })
+            .where(and(eq(discoveryJobs.id, discoveryJob.id), eq(discoveryJobs.status, 'running')));
+        } catch (dbErr) {
+          // #3530: the orphaned-result twin of the registry handler's fallback.
+          console.error(`[AgentWs] Additionally failed to mark discovery job ${discoveryJob.id} as failed:`, dbErr);
+          captureException(dbErr, undefined, { command_result_phase: 'discovery_mark_failed' });
+        }
       }
-
-      if (isRedisAvailable()) {
-        const normalizedHosts = normalizeDiscoveryHosts(discoveryData.hosts);
-        // Exit the held org-scoped transaction context for the Redis
-        // round-trips (#1105) — see the note on the monitor-result branch.
-        await runOutsideDbContext(() => enqueueDiscoveryResults(
-          discoveryJob.id,
-          discoveryJob.orgId,
-          discoveryJob.siteId,
-          normalizedHosts,
-          discoveryData.hostsScanned ?? 0,
-          discoveryData.hostsDiscovered ?? 0,
-          undefined,
-          discoveryData.adjacency ?? [],
-          {
-            actorType: 'agent',
-            actorId: agentId,
-            source: 'route:agentWs:discovery-result',
-          }
-        ));
-      } else {
-        console.warn(`[AgentWs] Redis unavailable, cannot process ${discoveryData.hosts.length} discovery hosts for job ${discoveryJob.id}`);
-        await db
-          .update(discoveryJobs)
-          .set({
-            status: 'failed',
-            completedAt: new Date(),
-            hostsDiscovered: discoveryData.hostsDiscovered ?? 0,
-            hostsScanned: discoveryData.hostsScanned ?? 0,
-            errors: { message: 'Results received but could not be processed: job queue unavailable' },
-            updatedAt: new Date()
-          })
-          .where(and(eq(discoveryJobs.id, discoveryJob.id), eq(discoveryJobs.status, 'running')));
-      }
-    } catch (err) {
-      console.error(`[AgentWs] Failed to process discovery results for ${agentId}:`, err);
-      captureException(err);
-      try {
-        await db
-          .update(discoveryJobs)
-          .set({
-            status: 'failed',
-            completedAt: new Date(),
-            errors: { message: err instanceof Error ? err.message : 'Failed to enqueue discovery results' },
-            updatedAt: new Date()
-          })
-          .where(and(eq(discoveryJobs.id, discoveryJob.id), eq(discoveryJobs.status, 'running')));
-      } catch (dbErr) {
-        // #3530: the orphaned-result twin of the registry handler's fallback.
-        console.error(`[AgentWs] Additionally failed to mark discovery job ${discoveryJob.id} as failed:`, dbErr);
-        captureException(dbErr, undefined, { command_result_phase: 'discovery_mark_failed' });
-      }
+      return;
     }
+
+    // #12502: this transaction holds the shared site lock until it ends,
+    // so the enqueue runs only after it has committed (never after a
+    // rollback). A failed enqueue, or no queue, fails the job then, in a
+    // fresh context, only while it is still 'running'.
+    const hosts = discoveryData.hosts;
+    const delivery: CommandResultAfterCommit = {
+      kind: 'afterCommit',
+      label: `discovery: enqueue results for job ${discoveryJob.id}`,
+      run: () => deliverDiscoveryResults({
+        agentId,
+        jobId: discoveryJob.id,
+        orgId: discoveryJob.orgId,
+        siteId: discoveryJob.siteId,
+        hosts,
+        hostsScanned: discoveryData.hostsScanned ?? 0,
+        hostsDiscovered: discoveryData.hostsDiscovered ?? 0,
+        adjacency: discoveryData.adjacency ?? [],
+        meta: {
+          actorType: 'agent',
+          actorId: agentId,
+          source: 'route:agentWs:discovery-result',
+        },
+        verifiedNetwork,
+        failWhileStatus: ['running'],
+      }),
+    };
+    if (options.afterCommit) options.afterCommit(delivery);
+    else runAfterDbContextCommit(delivery.label, delivery.run);
     return;
   }
 
@@ -2439,6 +2509,18 @@ async function processCommandResult(
     });
     if (consumed) return 'handled';
 
+    // The orphaned branches in a short org wrap (#3021). Queue work they owe
+    // (an accepted discovery result's enqueue, #12502) runs only after that
+    // wrap has committed, and before the agent is acknowledged; a rollback
+    // propagates and delivers nothing. The work never throws.
+    const processOrphanedResultThenDeliver = async (): Promise<void> => {
+      let owed: CommandResultAfterCommit | undefined;
+      await runWithAgentOrgDbAccess('agentWs.commandResult.orphaned', orgId, partnerId, () =>
+        processOrphanedCommandResult(agentId, deviceId ?? '', result, { afterCommit: (work) => { owed = work; } })
+      );
+      if (owed) await owed.run();
+    };
+
     // Non-UUID command IDs (for example mon-* and snmp-*) are dispatched directly
     // over WebSocket and do not have a device_commands row.
     // Short org wrap (#3021): the orphaned branches read/write RLS-guarded
@@ -2446,9 +2528,7 @@ async function processCommandResult(
     // the ambient db, so they need the tenant context the removed
     // message-level wrap used to provide.
     if (!UUID_REGEX.test(result.commandId)) {
-      await runWithAgentOrgDbAccess('agentWs.commandResult.orphaned', orgId, partnerId, () =>
-        processOrphanedCommandResult(agentId, deviceId ?? '', result)
-      );
+      await processOrphanedResultThenDeliver();
       return 'handled';
     }
 
@@ -2561,9 +2641,7 @@ async function processCommandResult(
       // Discovery and SNMP commands are dispatched directly via WebSocket
       // without creating a deviceCommands record. Handle them here (short org
       // wrap for the same reason as the non-UUID branch above, #3021).
-      await runWithAgentOrgDbAccess('agentWs.commandResult.orphaned', orgId, partnerId, () =>
-        processOrphanedCommandResult(agentId, deviceId ?? '', result)
-      );
+      await processOrphanedResultThenDeliver();
       return 'handled';
     }
 
@@ -2717,6 +2795,8 @@ async function processCommandResult(
     };
 
     let finalized: 'stale' | 'queue_ack' | 'recorded';
+    // #12502: queue work the handler owes once the finalize transaction commits.
+    let afterCommit: CommandResultAfterCommit | undefined;
     try {
       finalized = await runWithAgentOrgDbAccess('agentWs.commandResult.finalize', orgId, partnerId, async () => {
         const updatedCommands = await dbWriteExpectingRows(
@@ -2803,7 +2883,10 @@ async function processCommandResult(
         }
 
         const handler = commandResultHandlers[finalizedCommand.type];
-        if (handler) await handler(handlerInput);
+        if (handler) {
+          const outcome = await handler(handlerInput);
+          if (outcome && outcome.kind === 'afterCommit') afterCommit = outcome;
+        }
         return 'recorded';
       });
     } catch (persistErr) {
@@ -2855,6 +2938,11 @@ async function processCommandResult(
       return 'handled';
     }
     if (finalized === 'queue_ack') return 'handled';
+
+    // #12502: the finalize transaction (and any lock its handler took) has
+    // committed. Awaited, so the agent is acknowledged only after the queue
+    // work returned; it never throws and records its own failure.
+    if (afterCommit) await afterCommit.run();
 
     // #4757 W06: terminalise the restore-point ledger only now -- the CAS won
     // and its transaction committed, so a losing duplicate frame never reaches
@@ -3587,7 +3675,7 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
             console.warn(`[AgentWs] Dropping revocation_lease_renew from superseded socket for agent ${agentId}`);
             return;
           }
-          const { sessionId: leaseSessionId, syncNonce } = parsedRenew.data;
+          const { sessionId: leaseSessionId, syncNonce, renewAnchor } = parsedRenew.data;
           const nonceEcho = syncNonce ? { syncNonce } : {};
           // Bind the renew to the device this socket authenticated as: an agent
           // must never be able to renew (or learn about) another tenant's
@@ -3603,6 +3691,13 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
               sessionId: leaseSessionId,
               expiresAt: leaseResult.expiresAt,
               hardDeadline: leaseResult.hardDeadline,
+              // The same deadlines as time remaining at the decision (#11840).
+              // A current agent measures these from the echoed renewAnchor
+              // (else from receipt), so its own clock skew cannot cut the
+              // lease short or stretch it; an older agent ignores them.
+              expiresInMs: leaseResult.expiresInMs,
+              hardDeadlineInMs: leaseResult.hardDeadlineInMs,
+              ...(renewAnchor !== undefined ? { renewAnchor } : {}),
               renewEverySec: leaseResult.renewEverySec,
               graceSec: leaseResult.graceSec,
               // The agent's durable start fence resyncs from these.
@@ -3928,6 +4023,11 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
                       write: {
                         status: 'disconnected',
                         endedAt: new Date(),
+                        // #11839: only the agent's no-video watchdog sets a
+                        // stopReason on a peer drop (#5300); every other
+                        // agent-side stop (operator, lifetime, lease, ICE
+                        // failure) reports it empty today.
+                        endReason: stopReason ? 'capture_failed' : 'peer_disconnected',
                         // Only fills errorMessage when it's still empty — never
                         // overwrites a startup-probe failure text (#5284/#5295)
                         // that a `desk-start` failure already stored there.
@@ -4078,6 +4178,7 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
                     write: {
                       status: 'denied',
                       endedAt: new Date(),
+                      endReason: 'consent_denied',
                       errorMessage: consentDeniedMessage(
                         reason,
                         typeof fastResult.consentDetail === 'string' ? fastResult.consentDetail : undefined,
@@ -4379,7 +4480,8 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
                     write: {
                       status: 'failed',
                       errorMessage: errorMsg,
-                      endedAt: new Date()
+                      endedAt: new Date(),
+                      endReason: 'start_failed',
                     },
                     phase: 'confirmed',
                     where: [
@@ -5121,7 +5223,7 @@ async function failUnreadableDesktopStart(
     await runWithAgentDbAccess('agentWs.desktop.unreadableStart', async () => {
       const result = await commitDesktopTerminalIntent({
         sessionId: startCommand.sessionId,
-        write: { status: 'failed', errorMessage: UNREADABLE_DESKTOP_START_MESSAGE, endedAt: new Date() },
+        write: { status: 'failed', errorMessage: UNREADABLE_DESKTOP_START_MESSAGE, endedAt: new Date(), endReason: 'start_failed' },
         phase: 'confirmed',
         where: [
           eq(remoteSessions.deviceId, deviceId),

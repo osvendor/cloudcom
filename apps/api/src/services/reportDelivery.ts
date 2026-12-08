@@ -147,9 +147,9 @@ export async function emailReportRun(opts: {
     // The branded PDF is the deliverable an MSP wants landing in the client's
     // inbox — render it here exactly as the web does (same shared renderer).
     try {
-      const generatedAt = new Intl.DateTimeFormat('en-US', {
-        timeZone: opts.timezone, dateStyle: 'medium', timeStyle: 'short',
-      }).format(new Date());
+      // The instant, not a string: the renderer prints it in the partner's
+      // date format with its timezone, like every other report path (#12048).
+      const generatedAt = new Date();
       // The logo is decoded while the PDF is built and written; a large one
       // holds the process-wide large-decode slot (pngDecodeLimits.ts).
       const content = await withPngDecodeSlot(imageBytesFromDataUrl(opts.branding?.logoDataUrl), () => {
@@ -215,6 +215,7 @@ export async function emailReportRun(opts: {
     // already hold the report's org id and a system DB context, so the read is
     // theirs. `null` still resolves to the platform sender (§8.1).
     purpose: 'report.delivery',
+    trigger: 'internal',
     partnerId: opts.partnerId,
     partnerName: opts.partnerId ? opts.branding.name ?? null : null,
     subject: `Scheduled report ready: ${opts.reportName}`,

@@ -525,7 +525,8 @@
         "unverified": "Not verified",
         "failed": "Verification failed",
         "failedWithSummary": "Verification failed: {{summary}}",
-        "stale": "Re-verify: endpoint changed"
+        "stale": "Re-verify: endpoint changed",
+        "invalid": "Verification record unreadable: verify again"
       },
       "setPriceToEnable": "Set a price to enable",
       "manual": {
@@ -595,7 +596,7 @@
       "verify": "Verify",
       "verifyQueued": "Model check queued",
       "verifyFailed": "Couldn't queue the model check.",
-      "verifyGatewayHint": "Runs a short tool-calling test against your endpoint (uses a few thousand tokens).",
+      "verifyGatewayHint": "Runs a tool-calling test against your endpoint. See the cost note above.",
       "remove": "Remove model",
       "removeTitle": "Remove this model?",
       "removeMessage": "“{{model}}” will be deleted from this connection. Past usage and cost history is kept. You can add it again later.",
@@ -635,7 +636,7 @@
           "discovered": "listed by the endpoint"
         },
         "windowObserved": "Context window: {{tokens}} tokens (reported by the endpoint {{age}}).",
-        "observedStale": "The endpoint last reported {{tokens}} tokens {{age}}. That report is over an hour old or from an earlier endpoint setup, so it no longer limits anything.",
+        "observedStale": "The endpoint last reported {{tokens}} tokens {{age}}. A later endpoint setup or the model listing has replaced that report, so it no longer limits anything.",
         "overrideLabel": "Context window override (tokens)",
         "overrideHint": "For models on your own OpenAI-compatible endpoint only. Leave blank to use what the endpoint lists or reports. New conversations use a changed value; open ones keep their current limit unless the profile they use changes.",
         "surfacesTitle": "What each feature uses now",
@@ -1010,6 +1011,7 @@
     "noLogo": "No logo",
     "uploadImage": "Upload image",
     "imageHelp": "PNG, JPEG, or WebP, up to 400 KB after encoding; large images are scaled down to 800 px.",
+    "logoLowRes": "This logo is {{width}} × {{height}} px. Reports, quotes and invoices print it up to about 2.5 in (64 mm) wide, so it will look soft in print. Upload a version at least 600 px on its long side.",
     "invalidSavedLogo": "Saved logo data is invalid. Remove it or upload a new one.",
     "pasteUrl": "Or paste an image URL",
     "customCss": "Custom CSS",
@@ -2943,7 +2945,8 @@
         "not_found": "not a script this agent's owner can see",
         "not_in_partner_baseline": "not in the partner baseline",
         "run_script_not_allowed": "Run a script is not allowed for this agent"
-      }
+      },
+      "circuitOpen": "This agent's circuit breaker is open for this organization, so no run was started. Reset it from the agent's row to run again."
     },
     "actions": {
       "add": "New agent",
@@ -3348,7 +3351,8 @@
           "turnCount": "Turns",
           "summary": "Summary",
           "computeCost": "Compute",
-          "computeEstimated": "(estimated)"
+          "computeEstimated": "(estimated)",
+          "scope": "Scope"
         },
         "flags": {
           "budgetExceeded": "Budget exceeded",
@@ -3434,6 +3438,24 @@
           "partialNote": "Partial accounting while unattended policy authorization is disabled — this may understate actual exposure.",
           "unavailable": "No active agent policy for this run's organization.",
           "loading": "Loading budget…"
+        },
+        "scope": {
+          "org_one": "Whole organization ({{count}} device as of launch)",
+          "org_other": "Whole organization ({{count}} devices as of launch)",
+          "site_one": "Site {{name}} ({{count}} device as of launch)",
+          "site_other": "Site {{name}} ({{count}} devices as of launch)",
+          "siteUnnamed_one": "One site ({{count}} device as of launch)",
+          "siteUnnamed_other": "One site ({{count}} devices as of launch)",
+          "devices_one": "{{count}} selected device",
+          "devices_other": "{{count}} selected devices"
+        },
+        "chain": {
+          "title": "This investigation",
+          "description": "Each step continued from an earlier one and could use the files earlier steps produced.",
+          "step": "Step {{step}}",
+          "current": "This run",
+          "open": "Open run",
+          "noGoal": "No goal recorded"
         }
       },
       "triage": {
@@ -5098,6 +5120,27 @@
           "hint": "Total spending cap per day across all of this agent's runs."
         }
       }
+    },
+    "circuit": {
+      "badge": "Circuit open",
+      "openedSince": "Paused in {{org}} since {{at}}.",
+      "opened": "Paused in {{org}}.",
+      "reason": "Why: {{reason}}",
+      "reset": "Reset",
+      "dialog": {
+        "title": "Reset the circuit breaker?",
+        "message": "{{agent}} will run again in {{org}}. If what made it fail is not fixed, it pauses again after the same number of failures.",
+        "reasonLabel": "Reason (saved to the audit log)",
+        "reasonPlaceholder": "For example: the model gateway is back up",
+        "confirm": "Reset circuit"
+      },
+      "toasts": {
+        "reset": "Circuit reset. The agent can run again.",
+        "resetFailed": "Could not reset the circuit."
+      },
+      "errors": {
+        "mfaRequired": "Resetting a circuit needs a session signed in with two-factor authentication. Sign in again with your second factor."
+      }
     }
   },
   "apiKeyForm": {
@@ -5229,7 +5272,7 @@
     "deviceRevoked": "Device revoked",
     "deviceRenamed": "Device renamed",
     "approvalSecurity": "Approval security",
-    "theseDevicesCanConfirmHighRiskApprovalsPrivilegedAccessA": "These devices can confirm high-risk approvals (privileged access, AI actions) with a biometric. Your phone registers itself automatically when you sign in to the Breeze mobile app; you can also register this browser with Windows Hello or Touch ID. All of this is optional — approvals still work without it.",
+    "theseDevicesCanConfirmHighRiskApprovalsPrivilegedAccessA": "These devices can confirm high-risk approvals (privileged access, AI actions) with a biometric. Your phone registers itself automatically when you sign in to the Breeze mobile app; you can also register this browser with Windows Hello or Touch ID. Approving a high-risk or critical request needs one of these devices unless your partner's approval policy turns that off. Other approvals work without one.",
     "loadingApproverDevices": "Loading approver devices…",
     "tryAgain": "Try again",
     "noApproverDevicesRegisteredYetSignInToTheBreezeMobileApp": "No approver devices registered yet. Sign in to the Breeze mobile app on your phone and it appears here automatically, or register this browser below to approve with a biometric.",
@@ -5266,14 +5309,19 @@
     "useYourPasskeyOrAuthenticatorCodeInstead": "Use your passkey or authenticator code instead — reload the page to update your options.",
     "pendingActivatesOnFirstApproval": "Pending — activates on first approval",
     "sessionExpiredReloadAndTryAgain": "Session expired — reload the page and try again.",
-    "registrationCancelled": "Registration was cancelled."
+    "registrationCancelled": "Registration was cancelled.",
+    "ssoVerificationExpired": "Your identity provider verification has expired or was already used. Verify again to register this device.",
+    "signInOptionsChanged": "Your sign-in options changed. Reload the page and try again."
   },
   "stepUpPrompt": {
     "youWillConfirmWithYourPasskey": "You'll confirm with your passkey (Touch ID / Windows Hello) when you register.",
     "authenticatorCode": "Authenticator code",
     "confirmYourPassword": "Confirm your password",
     "switchToAuthenticatorCode": "Use authenticator app instead",
-    "usePasskeyInstead": "Use your passkey instead"
+    "usePasskeyInstead": "Use your passkey instead",
+    "ssoVerifyFirst": "This account signs in through your identity provider and has no password. Verify with your provider first, then register this device.",
+    "ssoVerifyButton": "Verify with your identity provider",
+    "ssoVerified": "Identity verified. Register this device within 5 minutes."
   },
   "cannedResponsesCard": {
     "cannedResponses": "Canned responses",
@@ -5532,7 +5580,12 @@
     "networkError": "Network error",
     "networkErrorDuringRevoke": "Network error during revoke",
     "revoking": "Revoking…",
-    "revoke": "Revoke"
+    "revoke": "Revoke",
+    "toolListFull": "Tool list: Full",
+    "toolListProgressive": "Tool list: Progressive",
+    "toolListDefault": "Tool list: deployment default",
+    "toolListMixed": "Tool list: varies by connection",
+    "toolListHint": "Each person sets this for their own connection under Account → Connected apps."
   },
   "mFASettings": {
     "done": "Done",
@@ -5880,7 +5933,8 @@
   "settingsSectionNav": {
     "settingsSection": "Settings section",
     "settingsSections": "Settings sections",
-    "unsavedChanges": "{{label}} (unsaved changes)"
+    "unsavedChanges": "{{label}} (unsaved changes)",
+    "withStatus": "{{name}}, {{status}}"
   },
   "ssoProviderForm": {
     "providerNameIsRequired": "Provider name is required",
@@ -8040,7 +8094,18 @@
     "saved": "Script authoring settings saved.",
     "saveFailed": "Those settings could not be saved.",
     "loading": "Loading…",
-    "loadFailed": "Script authoring settings could not be loaded."
+    "loadFailed": "Script authoring settings could not be loaded.",
+    "mcpCeiling": {
+      "title": "MCP unattended script runs",
+      "description": "The highest reviewed risk at which an MCP principal listed in MCP_UNATTENDED_TIER3_PRINCIPALS may run an AI-proposed script without a human approval, up to Medium. The run must also pass the unattended script lane's rules for the device's organization: its opt-in, allowed touch classes, protected resources, circuit breaker and hourly cap. Above the ceiling, every run needs approval.",
+      "label": "Run without approval up to",
+      "options": {
+        "none": "Never (always require approval)",
+        "low": "Low",
+        "medium": "Medium"
+      },
+      "stepUpBody": "Raising this ceiling needs a fresh security check. Confirm, then select Save again."
+    }
   },
   "orgAiBudgetSettings": {
     "title": "AI budget & limits",
@@ -8289,6 +8354,10 @@
     "heading": "Plan & features",
     "description": "What your plan includes. Locked features stay visible so you can see what an upgrade adds.",
     "currentPlan": "Current plan",
+    "changePlan": "Change plan",
+    "enrollmentPaused": "New device enrollment is paused: {{active}} of {{limit}} devices.",
+    "enrollmentPausedNoCounts": "New device enrollment is paused because your account has reached its device limit.",
+    "enrollmentPausedChangePlan": "Change your plan to add more.",
     "plans": {
       "free": "Free",
       "starter": "Starter",
@@ -8524,6 +8593,7 @@
     "pickUser": "Select a technician",
     "pickPrompt": "Choose one above to see its memory.",
     "showContent": "Show content",
+    "subjectFallback": "Standing instruction",
     "hideContent": "Hide content",
     "conversationUnavailable": "This conversation is no longer available.",
     "usersLoadFailed": "Couldn't load technicians."
@@ -8814,5 +8884,169 @@
     },
     "refreshFailed": "Couldn't refresh the access requests, so this list may be out of date.",
     "more": "Showing the first {{count}} requests. Decide these to see the rest."
+  },
+  "portalDirectory": {
+    "title": "Directory deprovisioning",
+    "descriptionMicrosoft": "When your customer disables or deletes someone in Microsoft Entra, that person's Microsoft sign-in is turned off here. Only complete directory reads count.",
+    "descriptionGoogle": "When your customer suspends or deletes someone in Google Workspace, that person's Google sign-in is turned off here. Only complete directory reads count.",
+    "descriptionBoth": "When your customer disables, suspends or deletes someone in Microsoft Entra or Google Workspace, that person's directory sign-in is turned off here. Only complete directory reads count.",
+    "loading": "Loading directory deprovisioning…",
+    "empty": "No one is flagged by the directory.",
+    "mode": {
+      "report": "Report only: nobody is disabled automatically yet. The list below shows what would happen.",
+      "enforce": "On: people the directory disables or removes lose their directory sign-in. The first batch for each directory waits for your decision."
+    },
+    "sources": {
+      "entra": "Microsoft",
+      "google": "Google"
+    },
+    "source": {
+      "never": "No directory read yet.",
+      "lastRead": "Last read {{when}}",
+      "evaluated_one": "Read completely: {{count}} person in the directory.",
+      "evaluated_other": "Read completely: {{count}} people in the directory.",
+      "suspectShrink": "The directory shrank sharply since the previous read, so nothing changed. A second read has to confirm it first.",
+      "nothingChanged": "Nothing changed.",
+      "tenantLink": "Prove your Microsoft tenant"
+    },
+    "runReasons": {
+      "tenant_not_proven": "This organization's Microsoft tenant is not proven.",
+      "tenant_mismatch": "The Microsoft 365 connection reads a different tenant than the one proven for this organization.",
+      "connection_inactive": "The directory connection is not active.",
+      "org_inactive": "This organization or its partner is not active.",
+      "sync_incomplete": "The last directory read was incomplete, so nothing changed.",
+      "directory_too_large": "This directory is larger than the sync limit; deprovisioning is unavailable. Use SCIM provisioning instead when it is available.",
+      "scope_missing": "The Google connection's domain-wide delegation is missing the admin.directory.user scope.",
+      "access_denied": "Google refused access to the directory.",
+      "unavailable": "The directory could not be reached.",
+      "connection_invalid": "The Google connection's credentials could not be used.",
+      "admin_not_admin": "The Google connection's admin account is no longer an active admin.",
+      "mixed_customer": "The Google listing mixed users from another Workspace.",
+      "malformed": "The directory returned users it could not read.",
+      "unknown": "The read was not used."
+    },
+    "holdReasons": {
+      "first_enforcement": "first time for this directory",
+      "threshold": "more people than usual"
+    },
+    "held": {
+      "summary_one": "{{source}}: {{count}} person is waiting for your decision.",
+      "summary_other": "{{source}}: {{count}} people are waiting for your decision.",
+      "because": "Held: {{reason}}.",
+      "apply": "Apply",
+      "dismiss": "Dismiss"
+    },
+    "confirm": {
+      "applyTitle": "Turn off these sign-ins?",
+      "applyMessage_one": "This turns off the directory sign-in of {{count}} person, and disables their account when they have no other way to sign in. Held: {{reason}}. You can restore each one from the users list.",
+      "applyMessage_other": "This turns off the directory sign-in of {{count}} people, and disables each account that has no other way to sign in. Held: {{reason}}. You can restore each one from the users list.",
+      "dismissTitle": "Dismiss this batch?",
+      "dismissMessage_one": "Nobody changes. {{count}} person stays exempt until a newer directory read shows them enabled. Held: {{reason}}.",
+      "dismissMessage_other": "Nobody changes. {{count}} people stay exempt until a newer directory read shows them enabled. Held: {{reason}}."
+    },
+    "columns": {
+      "person": "Person",
+      "provider": "Directory",
+      "reason": "What the directory says",
+      "effect": "Effect"
+    },
+    "actionReasons": {
+      "account_disabled": "Disabled in the directory",
+      "absent": "Removed from the directory",
+      "suspended": "Suspended in the directory",
+      "archived": "Archived in the directory"
+    },
+    "effects": {
+      "identity_and_account": "Disables the account",
+      "identityEntra": "Turns off Microsoft sign-in only",
+      "identityGoogle": "Turns off Google sign-in only"
+    },
+    "tags": {
+      "keepsPassword": "Keeps password access",
+      "rearmed": "Restored or dismissed by your team; the directory still reports this person disabled"
+    },
+    "blockers": {
+      "entra_directory": "Microsoft directory",
+      "google_directory": "Google directory",
+      "scim": "SCIM provisioning",
+      "msp": "your team",
+      "unknown": "another source"
+    },
+    "users": {
+      "disabledEntra": "Microsoft sign-in disabled by {{blockers}}",
+      "disabledGoogle": "Google sign-in disabled by {{blockers}}",
+      "restore": "Restore",
+      "remove": "Remove sign-in",
+      "disabledBy": {
+        "msp": "Disabled by your team",
+        "directory": "Disabled by directory",
+        "scim": "Disabled by SCIM provisioning"
+      }
+    },
+    "restore": {
+      "title": "Restore this sign-in method?",
+      "message": "Turns {{provider}} sign-in back on for {{email}} and clears every block on it: {{blockers}}.",
+      "rearmNote": "The directory will not turn it off again until a newer directory read shows this person enabled.",
+      "reactivate": "Also re-enable the account",
+      "confirmMsp": "Your team disabled this account. I want to re-enable it."
+    },
+    "remove": {
+      "title": "Remove this sign-in method?",
+      "message": "Removes the disabled {{provider}} sign-in from {{email}}. Use this when the person was deleted and recreated in the directory. If it was their only sign-in method, reactivate the account and send an invite."
+    },
+    "toasts": {
+      "applying": "Applying the batch. Changes appear here shortly.",
+      "dismissed": "Batch dismissed",
+      "restored": "Sign-in method restored",
+      "removed": "Sign-in method removed"
+    },
+    "errors": {
+      "load": "Couldn't load directory deprovisioning.",
+      "decide": "Couldn't save your decision.",
+      "stale": "This batch changed since you opened it. Review the refreshed list and try again.",
+      "notHeld": "This batch is no longer waiting for a decision.",
+      "enforcementOff": "Deprovisioning is in report-only mode on this server, so there is nothing to apply."
+    }
+  },
+  "portalScim": {
+    "title": "Microsoft Entra provisioning (SCIM)",
+    "description": "Let the customer's Entra tenant create portal accounts for the people assigned to the Breeze Portal app, and disable them when they leave.",
+    "loading": "Loading provisioning…",
+    "retry": "Try again",
+    "refreshFailed": "Couldn't refresh. What you see may be out of date.",
+    "needsTenant": "Prove this organization's Microsoft tenant above before you set up provisioning.",
+    "tenantUrl": "Tenant URL",
+    "noBaseUrl": "The API's public address is not configured, so the Tenant URL can't be shown. Ask your administrator to set PUBLIC_API_URL.",
+    "counts": "{{provisioned}} provisioned · {{deactivated}} deactivated by the directory",
+    "secretOnce": "Copy this token now and paste it into the Entra app's Secret Token field. It won't be shown again.",
+    "secretToken": "Secret token",
+    "secretDone": "I've copied it",
+    "lastUsed": "Last used {{date}}",
+    "neverUsed": "Not used yet",
+    "notWorking": "Not working: this organization's proven tenant has changed",
+    "revoke": "Revoke",
+    "label": "Token name",
+    "create": "Create provisioning token",
+    "createSubmit": "Create",
+    "cancel": "Cancel",
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyFailed": "Couldn't copy to the clipboard.",
+    "revokeConfirm": {
+      "title": "Revoke this provisioning token?",
+      "message": "Entra stops provisioning with \"{{label}}\" immediately. People already provisioned keep their accounts."
+    },
+    "toasts": {
+      "created": "Provisioning token created.",
+      "revoked": "Provisioning token revoked."
+    },
+    "errors": {
+      "load": "Couldn't load provisioning.",
+      "create": "Couldn't create the provisioning token.",
+      "revoke": "Couldn't revoke the provisioning token.",
+      "tenantNotProven": "Prove this organization's Microsoft tenant before you create a provisioning token.",
+      "limit": "This organization already has two active provisioning tokens. Revoke one first.",
+      "notFound": "That provisioning token no longer exists."
+    }
   }
 }

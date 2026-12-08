@@ -62,7 +62,7 @@
     "launcherSkip": {
       "configError": "İş ortağı tarafından yapılandırılmış uzak araç çözülemedi (yapılandırma hatası). Yerleşik uzak masaüstüne geri dönme.",
       "emptyUrlTemplate": "Ortak tarafından yapılandırılan uzak aracın ayarlanmış bir URL şablonu yok. Yerleşik uzak masaüstüne geri dönme.",
-      "missingIdentifier": "Bu cihazda, iş ortağı tarafından yapılandırılmış uzak aracın ihtiyaç duyduğu cihaz başına tanımlayıcı eksik (örneğin, RustDesk eş kimliği). Yerleşik uzak masaüstüne geri dönme. Tanımlayıcıyı Cihaz Ayarları → Özel Alanlar bölümünde ayarlayın.",
+      "missingIdentifier": "Bu cihazda, iş ortağı tarafından yapılandırılmış uzak aracın ihtiyaç duyduğu cihaz başına tanımlayıcı eksik (örneğin, RustDesk eş kimliği). Yerleşik uzak masaüstüne geri dönme. Tanımlayıcıyı cihazın Ayrıntılar sekmesinde → Özel Alanlar bölümünde ayarlayın.",
       "providerDisabled": "Bu cihaz için ortak tarafından yapılandırılmış uzak araç şu anda devre dışı. Yerleşik uzak masaüstüne geri dönme."
     },
     "launching": "Başlatılıyor...",
@@ -245,6 +245,7 @@
     "unverifiedHint": "Cihaz zamanında yanıt vermedi — doğrulamak için yenileyin"
   },
   "fileManager": {
+    "absolutePathHint": "Mutlak klasör yolunu girin",
     "activeCount": "{{count}} aktif",
     "activity": "Etkinlik",
     "cancelled": "İptal edildi",
@@ -270,6 +271,7 @@
       "upload": "Yükleme başarısız oldu",
       "uploadTimeout": "Yükleme 2 dakika sonra zaman aşımına uğradı. Dosya hâlâ cihazda yazılı olabilir; doğrulamak için yenileyin."
     },
+    "folderPath": "Klasör yolu",
     "freeOf": "{{free}} ücretsiz {{total}}",
     "goUp": "Yukarı Git",
     "home": "Ana Sayfa",
@@ -284,6 +286,7 @@
       "invalidName": "Klasör adları yol ayırıcıları veya bu cihazın dosya sisteminin izin vermediği karakterler içeremez.",
       "nameExists": "Burada bu ada sahip bir dosya veya klasör zaten var."
     },
+    "openFolder": "Klasörü aç",
     "selectedCount": "Seçilen Sayı",
     "size": "Boyut",
     "title": "Dosya Yöneticisi",
@@ -488,6 +491,7 @@
       "connection": "Bağlantı hatası",
       "createSession": "Oturum oluşturulamadı",
       "createTicket": "Bağlantı bileti oluşturulamadı",
+      "endSession": "Oturum sonlandırılamadı",
       "failed": "Bağlantı başarısız oldu",
       "initialize": "Başlatılamadı",
       "invalidTicket": "Geçersiz bağlantı bileti yanıtı",
@@ -703,7 +707,6 @@
       "disconnected": "Bağlantı Kesildi",
       "failed": "Başarısız",
       "pending": "Beklemede",
-      "endedByUser": "Kullanıcı tarafından sonlandırıldı",
       "teardownPending": "Sonlandırılıyor (cihaz bekleniyor)"
     },
     "subtitle": "Uzaktan erişim denetim günlüğü",
@@ -715,7 +718,22 @@
       "terminal": "Terminal"
     },
     "viewDetails": "Ayrıntıları Görüntüle",
-    "yesterdayAt": "Dün {{time}}"
+    "yesterdayAt": "Dün {{time}}",
+    "endReasons": {
+      "endedByUser": "Kullanıcı tarafından sonlandırıldı",
+      "operatorEnded": "Bir teknisyen tarafından sonlandırıldı",
+      "viewerClosed": "Görüntüleyici kapatıldı",
+      "connectionLost": "Görüntüleyiciyle bağlantı kesildi",
+      "peerDisconnected": "Bağlantı kapatıldı",
+      "neverConnected": "Hiç bağlanmadı",
+      "superseded": "Daha yeni bir oturumla değiştirildi",
+      "captureFailed": "Ekran yakalama durdu",
+      "startFailed": "Başlatılamadı",
+      "consentDenied": "Onay reddedildi",
+      "accessRevoked": "Erişim iptal edildi",
+      "maxDuration": "Maksimum oturum süresine ulaşıldı",
+      "deviceRemoved": "Cihaz kaldırıldı veya yeniden yüklendi"
+    }
   },
   "sessionHistoryPage": {
     "detailsTitle": "Ayrıntılar Başlığı",
@@ -732,7 +750,8 @@
       "started": "Başlatıldı",
       "userId": "Kullanıcı Kimliği",
       "os": "İşletim Sistemi",
-      "email": "E-posta"
+      "email": "E-posta",
+      "error": "Hata"
     },
     "sections": {
       "recording": "Kaydediliyor",
@@ -740,7 +759,6 @@
       "timeline": "Zaman Çizelgesi"
     },
     "subtitle": "Uzaktan erişim oturumlarını görüntüleyin ve denetleyin",
-    "endedByUser": "Kullanıcı tarafından sonlandırıldı",
     "teardownPending": "Cihaz onayı bekleniyor",
     "title": "Oturum Geçmişi",
     "viewDevice": "Cihazı Görüntüle",
@@ -833,18 +851,24 @@
     },
     "code": {
       "heading": "Bu kodu yardım ettiğiniz kişiye okuyun",
-      "shownOnce": "Bu kodu şimdi kopyalayın. Breeze yalnızca kodun bir özetini (hash) saklar; bu sayfadan ayrıldığınızda veya sayfayı yenilediğinizde kod kurtarılamaz — yeni bir oturum başlatmanız gerekir.",
+      "visibleWhilePending": "Kod, kişi kullanana veya süresi dolana kadar burada kalır. Yalnızca bir kez çalışır.",
       "expires": "Süresi {{time}} tarihinde doluyor",
+      "expiresIn": "Süresi {{time}} içinde doluyor",
+      "expired": "Bu kodun süresi doldu. Bu oturumu kullanmaya devam etmek için yeni bir kod oluşturun.",
       "instructions": "Onlara bağlantıyı gönderin, ardından indirilen istemciyi çalıştırıp kodu yazmalarını sağlayın.",
       "copyCode": "Kodu kopyala",
       "copyLink": "İndirme bağlantısını kopyala",
       "copiedCode": "Kod panoya kopyalandı",
       "copiedLink": "İndirme bağlantısı panoya kopyalandı",
-      "copyFailed": "Panoya kopyalanamadı"
+      "copyFailed": "Panoya kopyalanamadı",
+      "newCode": "Yeni kod",
+      "newCodeSubmitting": "Kod oluşturuluyor…",
+      "newCodeSuccess": "Yeni kod oluşturuldu. Önceki kod artık çalışmıyor.",
+      "newCodeError": "Yeni kod oluşturulamadı"
     },
     "detail": {
       "heading": "Oturum ayrıntısı",
-      "noCode": "Tek kullanımlık kod yalnızca bu oturum oluşturulduğunda gösterildi ve geri alınamıyor. Kişinin başka bir koda ihtiyacı varsa yeni bir oturum başlatın.",
+      "noCode": "Bu oturum için kod gösterilmiyor. Kişinin hâlâ koda ihtiyacı varsa yeni bir kod oluşturun.",
       "attribution": "Referans",
       "close": "Oturum ayrıntısını kapat"
     },

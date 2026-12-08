@@ -32,6 +32,9 @@
     "networkMonitor": "Ağ",
     "jobs": "İşler",
     "flows": "Akışlar",
+    "previewTag": "Önizleme",
+    "automations": "Otomasyonlar",
+    "automationsSections": "Otomasyon bölümleri",
     "monitoring": "İzleme",
     "networkDiscovery": "Ağ Keşfi",
     "edr": "EDR",
@@ -803,6 +806,7 @@
         "devices": "Cihazlar",
         "scripts": "Komut Dosyaları",
         "alerts": "Uyarılar",
+        "pages": "Sayfalar",
         "users": "Kullanıcılar",
         "settings": "Ayarlar",
         "recent-devices": "Son açılan cihazlar",
@@ -822,7 +826,9 @@
         "wispHome": "Wisp’i aç",
         "wispHomeDescription": "Wisp ana sayfanıza gidin"
       },
-      "numberHint": "Açmak için {{mod}}1–9"
+      "numberHint": "Açmak için {{mod}}1–9",
+      "thisCustomerOnly": "Yalnızca bu müşteri",
+      "partnerWide": "Tüm iş ortağı"
     },
     "notifications": {
       "title": "Bildirimler",
@@ -834,6 +840,8 @@
       "unread_other": "{{count}} okunmamış",
       "markAllRead": "Tümünü okundu olarak işaretle",
       "markAllUnread": "Tümünü okunmadı olarak işaretle",
+      "muteSound": "Onay sesini kapat",
+      "unmuteSound": "Onay sesini aç",
       "confirmClear": "Temizlemeyi onaylayın",
       "clearAll": "Tümünü temizle",
       "loading": "Bildirimler yükleniyor…",
@@ -2412,6 +2420,8 @@
           "closed": "kapalı"
         },
         "viewInSource": "{{source}}'da görüntüle",
+        "disconnectedIntegration": "Bağlantısı kesilmiş entegrasyon",
+        "disconnectedIntegrationTooltip": "Artık bağlı olmayan bir entegrasyondan eşitlendi",
         "promoteFromEdr": "EDR görünümünden yükseltme",
         "pagination": "Sayfa {{page}} / {{totalPages}} ({{total}} toplam)",
         "previous": "Önceki",
@@ -2470,6 +2480,7 @@
           "invalidTimeRange": "Başlangıç zamanı, bitiş zamanından önce olmalıdır.",
           "searchFailed": "Günlüklerde arama yapılamadı",
           "saveFailed": "Sorgu kaydedilemedi",
+          "savedQueriesFailed": "Kaydedilen sorgular yüklenemedi.",
           "noRowsExport": "Dışa aktarılacak satır yok."
         },
         "savePrompt": "Bu kaydedilen sorguya ad verin:",
@@ -2489,10 +2500,14 @@
         },
         "searchFleetLogs": "Filo Kayıtlarını Ara",
         "saveQuery": "Sorguyu Kaydet",
+        "usingSavedFilters": "Bu arama kayıtlı filtreleri kullanır.",
+        "customSearch": "Özel arama",
+        "savedQueries": "Kayıtlı sorgular",
         "exportCsv": "CSV'yi dışa aktar",
         "resultsTitle": "Arama Sonuçları",
         "loading": "Yükleniyor...",
         "resultsCount": "{{shown}} toplam {{total}} içinden gösteriliyor",
+        "resultsCountWithoutTotal": "{{shown}} gösteriliyor",
         "table": {
           "timestamp": "Zaman Damgası",
           "level": "Seviye",
@@ -2502,6 +2517,7 @@
         "unknownSite": "Bilinmeyen site",
         "empty": "Mevcut filtrelerle eşleşen günlük yok.",
         "pageCount": "Sayfa {{page}} / {{totalPages}}",
+        "currentPage": "Sayfa {{page}}",
         "previous": "Önceki"
       }
     },
@@ -2849,6 +2865,27 @@
         "admin": "Yönetim",
         "ai": "Yapay zekâ ajanları"
       }
+    },
+    "mcpToolListMode": {
+      "label": "MCP araç listesi",
+      "inherit": "Devral (dağıtım varsayılanı: {{mode}})",
+      "full": "Tam",
+      "progressive": "Aşamalı",
+      "mixed": "Birden çok değer",
+      "effective": "Şu anda gösterilen: {{mode}} — {{source}}",
+      "effectiveUnsaved": "Gösterilecek: {{mode}} — {{source}}",
+      "sourceKey": "bu anahtarda ayarlı",
+      "sourceConnection": "bu bağlantıda ayarlı",
+      "sourceDeploymentDefault": "dağıtım varsayılanı",
+      "hint": "Tam, her aracı listeler. Aşamalı, kendi araç araması olmayan istemciler için küçük bir çekirdek ile araç aramasını listeler. Neyin listeleneceğini değiştirir, neye izin verileceğini asla.",
+      "perKey": "Anahtar başına ayarlanır. Kuruluşlar bunu geçersiz kılamaz.",
+      "perConnection": "Bağlantı başına ayarlanır. Kuruluşlar bunu geçersiz kılamaz.",
+      "allConnections": "Bu uygulamayla olan tüm etkin bağlantılarınız için, tüm iş ortaklarında geçerlidir.",
+      "mixedHelp": "Bu uygulamayla olan bağlantılarınızın değerleri farklı. Hepsine uygulanacak birini seçin.",
+      "save": "Araç listesini kaydet",
+      "saving": "Kaydediliyor…",
+      "saved": "MCP araç listesi kaydedildi",
+      "saveFailed": "MCP araç listesi kaydedilemedi"
     }
   },
   "whatsNew": {

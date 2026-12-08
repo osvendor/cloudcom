@@ -20,6 +20,7 @@ import { useTranslation } from "react-i18next";
 // copies had to be edited in lockstep. Type-only import — no runtime edge to
 // the store, so no cycle.
 import type { ChatRunState, PendingApproval } from "@/stores/processStreamEvent";
+import { claimSamePageHashClick } from "@/lib/samePageHashClick";
 import AiRunCard from "./AiRunCard";
 import TranscriptPurgedNotice from "./TranscriptPurgedNotice";
 import { dividerParts, groupChatUnits, type ChatRow, type ChatUnit, type ToolCall } from "./aiChatGrouping";
@@ -394,6 +395,11 @@ export default function AiChatMessages({
         {proposalHref && (
           <a
             href={proposalHref}
+            // Already on /approvals the router pushStates the new fragment
+            // without hashchange, so the inbox kept the old proposal (#12476).
+            onClick={(event) => {
+              claimSamePageHashClick(event, proposalHref);
+            }}
             className="text-xs text-primary underline-offset-2 hover:underline"
             data-testid="ai-script-proposal-link"
           >
@@ -463,6 +469,11 @@ export default function AiChatMessages({
               </p>
             )}
             <AssistantMarkdown content={unit.msg.content} isStreaming={unit.msg.isStreaming} />
+            {unit.msg.stopped && (
+              <p data-testid="ai-msg-stopped" className="mt-1 text-xs text-muted-foreground">
+                {t("aiChatMessages.stopped")}
+              </p>
+            )}
           </div>
         );
       case "tools":
@@ -511,7 +522,7 @@ export default function AiChatMessages({
     }
     if (emptyState) {
       return (
-        <div className={layout === "page" ? "flex flex-1 flex-col justify-end px-4 py-6" : "flex flex-1 flex-col justify-end p-3"}>
+        <div className={layout === "page" ? "flex flex-1 flex-col justify-end px-4 py-6" : "flex flex-1 flex-col justify-start overflow-y-auto p-3"}>
           <div className={layout === "page" ? "mx-auto w-full max-w-3xl" : undefined}>{emptyState}</div>
         </div>
       );
@@ -647,7 +658,7 @@ export default function AiChatMessages({
 /** An assistant reply: prose, no avatar, no bubble (spec D2). */
 function AssistantMarkdown({ content, isStreaming }: { content: string; isStreaming?: boolean }) {
   return (
-    <div className="prose prose-sm max-w-none break-words text-sm text-foreground prose-headings:text-sm prose-headings:font-semibold prose-p:my-1 prose-ul:my-1 prose-ol:my-1 prose-li:my-0 prose-pre:my-2 prose-pre:overflow-x-auto prose-code:text-xs prose-code:before:content-none prose-code:after:content-none dark:prose-invert">
+    <div className="prose prose-sm max-w-none break-words text-sm text-foreground prose-headings:text-sm prose-headings:font-semibold prose-p:my-1 prose-ul:my-1 prose-ol:my-1 prose-li:my-0 prose-pre:my-2 prose-pre:overflow-x-auto prose-code:text-xs prose-code:before:content-none prose-code:after:content-none [&_blockquote_p:first-of-type]:before:content-none [&_blockquote_p:last-of-type]:after:content-none dark:prose-invert">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{

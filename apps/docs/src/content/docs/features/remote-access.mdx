@@ -310,7 +310,11 @@ The **Clipboard** chip in the viewer toolbar (it reads **Clipboard off** when bo
 - **Copy remote clipboard** brings the remote clipboard to your machine, for example when the viewer was in the background when something was copied on the remote.
 - **Send clipboard to remote** pushes your clipboard to the remote, for applications where you paste from a menu rather than with a keyboard shortcut.
 
-Pressing the remote's paste shortcut sends your clipboard first. If it can't be delivered (too large, disabled by policy, or the connection dropped), the paste is cancelled with a *Nothing pasted* message instead of pasting whatever was on the remote clipboard before. Connecting to a session no longer overwrites your local clipboard with the remote's.
+A change to the remote clipboard is copied to your machine automatically only when it follows something you did in the session: within about 2 seconds of a key or click you sent to the remote (with the viewer window focused), or of a copy shortcut. Any other change, such as something the end user copied while you were reading the screen, does not overwrite your clipboard. A **Remote clipboard changed** badge appears next to the chip instead; click it to copy the change here. If the remote copied something that can't be synced (a file, for example), the badge says so and cannot be clicked.
+
+Pressing the remote's paste shortcut pastes whichever clipboard changed last. If you copied something on your machine after the remote's last change, it is sent first; if the remote changed after your last copy, the remote pastes its own clipboard and yours is not sent over it. If your clipboard can't be delivered (too large, disabled by policy, the connection dropped, or it holds something that can't be sent, such as a file), the paste is cancelled with a *Nothing pasted* message instead of pasting whatever was on the remote clipboard before. Connecting to a session does not overwrite your local clipboard with the remote's.
+
+With a current agent the viewer also learns about remote clipboard changes it cannot carry (files, images the agent cannot read), sees a repeat copy of identical content, and gets a copied item right after a copy shortcut instead of up to half a second later. Older agents keep the earlier behaviour for those cases.
 
 Clipboard v2 needs agent and Breeze Viewer v0.122.1 or later. With an older agent the chip reports that the agent did not report clipboard status: text only, policy unknown. On a VNC session the clipboard is text only.
 
@@ -409,6 +413,26 @@ If a wake cannot be sent, Breeze returns a specific reason rather than failing s
 - **Every wake that is sent is followed up.** Breeze records the attempt and, within about 12 minutes, resolves it as **came online** (the device has checked in since the wake), **timed out** (the relay sent the packet but the device did not check in within 10 minutes), **send failed** (the relay never confirmed sending it) or **unknown** (the outcome could not be established, for example because the attempt was checked too late to tell when the device came back, or the agent was reinstalled meanwhile). Closed attempts are kept for 90 days by default (`WAKE_ATTEMPT_RETENTION_DAYS`).
 - **Docked laptops are reachable.** A wake targets the MAC addresses the device reports now plus those it reported in the last 30 days (up to eight), so a laptop's dock or USB network adapter is still tried after it is unplugged. A historical MAC that another device in the organization reported more recently is left out.
 
+#### Wake-on-LAN policy and readiness (v0.130.0+)
+
+A **Wake on LAN** tab in [Configuration Policies](/features/configuration-policies/) decides when the Wake button shows for an offline device, and reports how ready each device is to wake. It is read-only: Breeze reads each device's Wake-on-LAN readiness but does not change BIOS, network adapter or Windows settings. Devices with no Wake-on-LAN policy behave exactly as before (the Wake button shows on every offline device).
+
+<Steps>
+
+1. Open a configuration policy and go to the **Wake on LAN** tab.
+2. Under **When the Wake button shows**, choose:
+   - **Always** (the default): Wake shows on every offline device. Devices that keep timing out are flagged in the status panel but never hidden.
+   - **Only when verified ready**: Wake shows only on devices that report ready, or that a past wake has proven by coming online. Expect the button to be hidden on most devices at first. A device that is not yet proven can still be sent one **test wake** from the status panel.
+3. Assign the policy as usual. The setting follows the normal policy hierarchy (partner, organization, site, device group, device).
+
+</Steps>
+
+The **Device status** panel on the tab counts the devices the policy governs by state (**Ready**, **Needs reboot**, **Not configured**, **Unproven**, **No wired adapter**, **Virtual machine**, **Agent update required** and others), lists the reasons for each device (for example "Fast Startup is on", "Adapter magic packet wake is off" or "Energy-Efficient Ethernet is on"), and shows the last wake attempt. From each row you can **Send test wake**, or **Allow wake again** on a device that was flagged after repeated timeouts; both are audited. On a very large fleet the panel scans the first 5,000 devices and says so.
+
+<Aside type="note">
+  Readiness reporting needs the 0.130.0 agent on Windows; older agents show **Agent update required**. The agent reads Fast Startup and, for each wired adapter, magic-packet wake and Energy-Efficient Ethernet, only while a Wake-on-LAN policy applies to the device. Dell PCs also report their BIOS Wake-on-LAN and Deep Sleep Control settings. Other makes report **Unproven** with "Firmware settings cannot be read yet" until a wake proves them. Laptops wake only on AC power, and Modern Standby support varies by model, so a laptop that reports ready may still not come online. Changing BIOS or adapter settings from Breeze is not available yet.
+</Aside>
+
 ### Pluggable Remote-Desktop Launcher
 
 By default, **Connect → Desktop** opens the built-in Breeze WebRTC desktop session. MSPs that standardise on a third-party tool (RustDesk, ScreenConnect, TeamViewer, AnyDesk, and similar) can configure Breeze to hand off to that tool instead, per partner.
@@ -485,7 +509,7 @@ Quick Support connects you to a machine that runs **no permanently enrolled agen
 
 1. On **Remote Access → Quick Support**, create a session. Optionally attribute it to a customer organization and add a label (e.g. "Contoso — CFO laptop"). Attribution is for reporting only; it does not grant or change access to that customer's data.
 
-2. Breeze returns a one-time code (`234-567-892`) and a link. Codes are digits only (2–9, with no 0 or 1) and displayed in groups of three so they read cleanly over the phone. **The code is shown once and cannot be retrieved again.** It expires in 15 minutes. Codes issued before v0.105.0 that contain letters remain redeemable.
+2. Breeze returns a one-time code (`234-567-892`) and a link. Codes are digits only (2–9, with no 0 or 1) and displayed in groups of three so they read cleanly over the phone. The code works once and expires in 15 minutes; a countdown shows the time left. Codes issued before v0.105.0 that contain letters remain redeemable.
 
 3. Send the link or read the code out. The end user opens the link, downloads the client, and runs it. The code is embedded in the download's filename, so they normally never type it — the landing page also accepts manual code entry if they arrive without one.
 
@@ -495,7 +519,13 @@ Quick Support connects you to a machine that runs **no permanently enrolled agen
 
 </Steps>
 
-Clicking a row in the session history re-opens a live detail panel for that session — you can connect to (or end) a still-active session from history; only the one-time code stays create-time-only.
+Clicking a row in the session history re-opens a live detail panel for that session — you can connect to (or end) a still-active session from history.
+
+**The code stays visible while the session waits.** Until the end user redeems it, the code stays on the session's row in the Quick Support list, and the detail panel shows it with the link and copy buttons for both, so reloading or leaving the page no longer means starting over. The code disappears as soon as the end user redeems it, you end the session, or it expires. Only technicians who can create Quick Support sessions for your partner see it (the `remote:access` permission, with partner scope).
+
+**New code.** If the 15 minutes run out before the end user gets to it, or you want to stop the current code working, click **New code** on the session. Breeze replaces the code and its link and restarts the 15-minute timer on the same session; the previous code stops working at once. New code is available until the end user redeems a code, you end the session, or the eight-hour hard cap passes. Sessions created before this change have no stored code, so they show **New code** instead of a code.
+
+Breeze stores the code encrypted while the session is pending and deletes the stored copy when the session leaves that state. Redemption still looks codes up by hash, and the per-IP rate limits and failed-guess budget on the public code endpoints are unchanged.
 
 <Aside type="caution">
   Quick Support requires **partner scope**. An organization-scoped login cannot create these sessions. Sessions are visible to all technicians at your partner, not only their creator.
@@ -541,6 +571,30 @@ pending → connecting → active → disconnected / failed / denied
 A session ended by the lease recheck (see [Session lease and revocation](#session-lease-and-revocation)) becomes `disconnected` with a recorded reason such as `revoked:membership_removed`, `revoked:permissions_changed`, `revoked:site_scope_lost` or `revoked:hard_deadline`, which appears in the session's history entry.
 
 When a session ends (`disconnected` or `failed`), the platform records `durationSeconds` (calculated from start time). The `bytesTransferred` field is available but must be supplied by the caller when ending the session via `POST /remote/sessions/:id/end`.
+
+---
+
+## Why a session ended
+
+Every remote session that ends records a reason, shown under its status in **Remote Access → Session History** and in the session's details panel (which also shows the recorded error text, when there is one). The reason is part of the CSV export (`End Reason`) and of `GET /remote/sessions/history` (`endReason`, `errorMessage`).
+
+| Reason | What happened |
+|--------|---------------|
+| Ended by the user | The person at the device ended it from the on-screen indicator. |
+| Ended by a technician | A technician ended it: closed the session window in the Breeze Viewer (with a current viewer, also when the window had stopped responding), cancelled a reconnect, or ended it from the web console, for example with the terminal's **Disconnect** button. |
+| Viewer closed | The viewer's connection closed normally (WebSocket desktop or terminal). |
+| Connection to the viewer lost | The viewer's connection failed, stopped answering heartbeats, or the API server holding it went away. |
+| Connection closed | The device reported that the peer connection closed without the viewer ending the session first: a dropped network connection, the Breeze Viewer quit or crashed, or the viewer could not reach the API in time when you closed the window. Older viewer versions show every hang-up this way. When the viewer was reconnecting, Breeze first waits a short grace period. |
+| Never connected | The session was still pending or connecting when it timed out. A device whose sessions keep ending this way is worth checking for a connection that cannot be established between viewer and device. |
+| Replaced by a newer session | A new session to the same device replaced it. |
+| Screen capture stopped | The device stopped producing video mid-session and ended it; the details panel shows the device's reason. |
+| Failed to start | The device or the API could not start the session; the details panel shows the error. |
+| Consent declined | The person at the device declined the consent prompt. |
+| Access revoked | The technician's access ended: a live access check failed (role, membership, MFA or the remote access policy changed), or their account was changed (password or MFA reset, deactivation). |
+| Maximum session duration reached | The session reached the policy's maximum duration, or the 24-hour server limit. |
+| Device removed or reinstalled | The device was decommissioned, reinstalled, or had its credentials revoked. |
+
+Sessions that ended before this was recorded show no reason. Some stops the device makes on its own (its idle timeout, lifetime limit or an expired revocation lease) are also reported today as **Connection closed**.
 
 ---
 
@@ -684,6 +738,10 @@ The Linux build of the Breeze Viewer ships as a single AppImage, `breeze-viewer-
 
 Keep the AppImage at a stable path. The registration records the absolute path it was run from, so moving or deleting the file after the first run leaves `breeze://` pointing at a file that no longer exists — run it again from the new location to refresh the entry.
 
+The entry is `~/.local/share/applications/breeze-viewer.desktop`. Each launch checks it and rewrites it only when it is missing, when it is an unedited entry the viewer wrote for a different path, or when it cannot work: its `Exec=` program is gone, it starts an extracted AppImage's `usr/bin/breeze-viewer` directly without a `Path=` key, or it no longer lists `x-scheme-handler/breeze`. Only the first word of `Exec=` is checked, so a script or `env` wrapper counts as working. An entry you edited, for example to run your own launcher script, is otherwise left as it is. Run from a terminal, the viewer prints a line saying when it rewrote or kept the entry. Delete the file to have the viewer write its own again.
+
+If you extracted the AppImage (`--appimage-extract`) and run it from the resulting `squashfs-root` folder, the entry points at `squashfs-root/AppRun`, not at `squashfs-root/usr/bin/breeze-viewer`. `AppRun` sets the working directory the bundled WebKit needs to find its helper processes. Started directly, the binary fails with `Unable to spawn a new child process: ... WebKitNetworkProcess` and the window shows *Connection Error: Load failed*. Viewers older than this fix wrote the `usr/bin` path. Run the new viewer from the extracted folder once and it rewrites that entry.
+
 ### FUSE 2 is required
 
 The AppImage runtime mounts itself with FUSE 2 at launch. On a distribution that no longer ships FUSE 2 by default, the AppImage exits immediately with a message about `libfuse.so.2`, `dlopen`, or `fusermount`, and no window ever appears.
@@ -804,18 +862,26 @@ The AppImage needs FUSE 2 to mount itself. On Debian 13 / Ubuntu 24.04+ the pack
 **Linux viewer opens a gray window with no toolbar or buttons.**
 This is webkit2gtk's DMA-BUF renderer failing, most often on the NVIDIA driver. The viewer disables that renderer automatically when it detects the NVIDIA driver; on other hosts, launch it with `WEBKIT_DISABLE_DMABUF_RENDERER=1`. See [Gray window with no controls on NVIDIA](#gray-window-with-no-controls-on-nvidia).
 
+**Linux viewer reports a certificate error for a server with a private CA on Fedora or RHEL.**
+The AppImage bundles its TLS library (GnuTLS) from the Ubuntu build host. That library looks for trusted CAs at the Debian path `/etc/ssl/certs/ca-certificates.crt`, and setting `SSL_CERT_FILE` does not change it. Fedora and RHEL keep the system bundle at `/etc/pki/tls/certs/ca-bundle.crt`, so a private CA trusted system-wide is not seen and the connection fails with an "issuer not found" error. Until the build is fixed ([#12550](https://github.com/LanternOps/breeze/issues/12550)), and only if `/etc/ssl/certs/ca-certificates.crt` does not already exist, link it to the system bundle: `sudo ln -s /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/certs/ca-certificates.crt`. The link points at the bundle that `update-ca-trust` maintains, so CAs you add later are picked up too. Certificate checking stays on; the viewer has no option to turn it off.
+
 **Linux viewer always connects on the WebSocket transport, never WebRTC.**
 The host's webkit2gtk build does not expose `RTCPeerConnection`, so the viewer skips WebRTC and uses the WebSocket (JPEG) transport. The session window shows a notice saying so, and the browser console logs `WebRTC is unavailable in this WebView (no RTCPeerConnection global)`. Installing the GStreamer plugin sets usually restores it — see [WebRTC needs webkit2gtk built with the GStreamer plugins](#webrtc-needs-webkit2gtk-built-with-the-gstreamer-plugins). This is a property of the host, not of the device you are connecting to.
 
 **Session stuck in `connecting`.**
-WebRTC negotiation failed and the viewer has not yet fallen back to WebSocket. Confirm the device is online and the agent WebSocket connection is active (check the device detail page). Common causes:
+WebRTC signalling has not completed. Confirm the device is online and the agent WebSocket connection is active (check the device detail page). Common causes:
 
 - **TURN not configured** — Verify `TURN_HOST` and `TURN_SECRET` are set in `.env` and the coturn container is running (`docker compose logs coturn`). If using an external TURN server, check its status via SSH.
 - **Firewall blocking TURN ports** — Coturn needs TCP and UDP port 3478, plus UDP ports in the relay range (default 49152–65535, or tightened to 49152–49252). Verify the ports are reachable with `nc -z -w 3 TURN_IP 3478` (TCP) and `nc -u -z -w 3 TURN_IP 3478` (UDP).
 - **Wrong `TURN_HOST`** — Must be the TURN server's public IP, not a private address. If Breeze is behind Cloudflare Tunnel, TURN must run on a separate host with its own public IP — see [TURN Server](/deploy/turn-server/).
 - **Shared secret mismatch** — `TURN_SECRET` in `.env` must exactly match `static-auth-secret` in the coturn config.
 
-The viewer should automatically fall back to the WebSocket transport after a timeout.
+The viewer falls back to the WebSocket transport only when WebRTC signalling itself fails (no answer from the agent). Once the agent has answered, a session that has never connected reports a failure to find a network path as the error below rather than retrying indefinitely. A session that connected at least once and then lost its path keeps reconnecting as before. A device whose agent runs as a service (the normal Windows install) refuses the WebSocket transport, so WebRTC is its only path.
+
+**"Remote desktop could not connect. This viewer received only local network addresses from the device…"**
+The agent answered, but every address the viewer received from it was on the device's own network: no server-reflexive or relay candidate arrived. The likely cause is that the device reached neither the STUN server nor the TURN relay, typically because a firewall on the device's network drops outbound UDP and does not allow TCP to the relay port. A candidate lost on the way can look the same, which is why this is a likely cause and not a certainty. The viewer retries once (about 20 seconds per attempt) and then stops with this message instead of re-offering indefinitely. On a macOS device it hands off to VNC instead, as it does when a reconnect times out. Allow outbound UDP, and TCP to `TURN_PORT` (3478 by default), from the device to the TURN server, or offer [TURN over TLS](/deploy/turn-server/) (`TURN_TLS_HOST`, `TURN_TLS_PORT`) on a port the site allows. The agent logs `ICE gathering complete with no relay candidates` in **Agent Logs** for the same session.
+
+If the message names **this computer's network** instead, the viewer received a non-local address from the device but gathered only local ones itself: check the firewall on the technician's side. If it says **no connection between them worked**, both sides had non-local addresses and still could not connect; check the firewalls on both networks.
 
 **Poor video quality, high latency, or stalls — where are the WebRTC diagnostics?**
 While a desktop session is live, the device emits two periodic diagnostic lines: `Viewer WebRTC stats` (RTT, jitter, packet loss, frame drops as reported by the viewer) and `Desktop WebRTC metrics` (`captureMs`, `convertMs`, `encodeMs`, frames captured/encoded/sent, bandwidth). Both are shipped to **Devices → Select Device → Agent Logs** for the duration of the session regardless of `log_shipping_level`, so you do not need to lower the level to see them. Read `captureMs` against `encodeMs`: a high `captureMs` with a low `encodeMs` means the screen capturer is the bottleneck, not the encoder.

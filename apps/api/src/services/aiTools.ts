@@ -408,7 +408,7 @@ export { resolveWritableToolOrgId } from './aiToolWriteOrg';
 // file's header for why. Re-exported below for the many domain/consumer
 // modules that still import `aiTools/hasCoreAiToolName` from here.
 export { aiTools, hasCoreAiToolName } from './aiToolNames';
-import { aiTools, hasCoreAiToolName, registerReservedAiToolNamePredicate } from './aiToolNames';
+import { aiTools, hasCoreAiToolName, isAlwaysLoadedToolName, registerReservedAiToolNamePredicate } from './aiToolNames';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 
 // Register all domain modules
@@ -728,10 +728,7 @@ export function shortenToolDescription(fullDescription: string): string {
 }
 
 export function getToolAlwaysLoad(toolName: string): boolean {
-  // Approval-mode prompts instruct the model to call this chat-only tool by
-  // name, so it is never deferred behind tool search (A-W04).
-  if (toolName === 'propose_action_plan') return true;
-  return aiTools.get(toolName)?.alwaysLoad === true;
+  return isAlwaysLoadedToolName(toolName);
 }
 
 /**
@@ -899,13 +896,21 @@ export async function executeTool(
   // Wisp W04 (w00 A24): a chat session attached to a thread also reads that
   // thread's attachments — the key is added ONLY when the capture scope
   // carries one, so every other anchor keeps its exact shape.
+  //
+  // #11845: a Wisp chat session's grant pin rides on the `read_artifact`
+  // anchor only (never `run_flow`'s); the handler turns it into the
+  // analysis-output read scope against the live ceiling.
   const writeAnchor = toolName === 'read_artifact' || toolName === 'run_flow' ? captureContextFrom(auth, opts, toolName) : null;
   const wispThreadId = opts?.capture?.wispThreadId;
-  const captureAnchor = writeAnchor && wispThreadId ? { ...writeAnchor, wispThreadId } : writeAnchor;
+  const wispGrant = toolName === 'read_artifact' ? opts?.capture?.wispGrant : undefined;
+  const captureAnchor = writeAnchor
+    ? { ...writeAnchor, ...(wispThreadId ? { wispThreadId } : {}), ...(wispGrant ? { wispGrant } : {}) }
+    : null;
   let handlerContext = captureAnchor ? { ...opts?.context, captureAnchor } : opts?.context;
-  // `run_flow` trusts the anchor's session id, so a caller-supplied anchor is
-  // dropped when the server computed none (no chat session => run_flow refuses).
-  if (toolName === 'run_flow' && !captureAnchor && handlerContext?.captureAnchor) {
+  // `run_flow` and `read_artifact` trust the anchor's session id, so a
+  // caller-supplied anchor is dropped when the server computed none (no chat
+  // session => both refuse).
+  if ((toolName === 'run_flow' || toolName === 'read_artifact') && !captureAnchor && handlerContext?.captureAnchor) {
     const { captureAnchor: _dropped, ...rest } = handlerContext;
     handlerContext = rest;
   }

@@ -148,11 +148,12 @@ export const JOB_SCHEDULES = {
   // lane, so :33 keeps the daily = 3 (mod 5) lane.
   'patch-report-retention': '33 10 * * *',
   'vulnerability-kev-epss-sync': '3 11 * * *',
-  // Portal registration W3 (identities release B) — daily drift REPORT between
-  // portal_user_identities and portal_users.entra_* (never repairs, plan D10).
-  // Hour 11 held only :03 in this lane; :23 keeps the daily = 3 (mod 5) lane.
-  'portal-identity-reconcile': '23 11 * * *',
   'vulnerability-sofa-sync': '3 12 * * *',
+  // Portal registration W8 (#11385, plan D10) — daily Google Workspace
+  // directory pass: fans out one google-org job per org with an active Google
+  // connection and an enabled Google identity. Hour 12 held :03 and :08 in
+  // this lane; :23 keeps the daily = 3 (mod 5) lane.
+  'portal-directory-google': '23 12 * * *',
   'vulnerability-correlate': '3 13 * * *',
   'reliability-history-retention': '3 14 * * *',
   'playbook-execution-retention': '23 14 * * *',
@@ -166,6 +167,8 @@ export const JOB_SCHEDULES = {
   'winget-index-sync': '3 16 * * *',
   'sso-domain-recheck': '23 16 * * *',
   'exchange-rate-sync': '13 17 * * *',
+  // Learned networks W01b (#12369): daily retention of unassigned networks and device rows. :33 was free in hour 17.
+  'learned-network-retention': '33 17 * * *',
   'ai-unattended-exposure-retention': '8 18 * * *',
   'ai-invocation-retention': '13 18 * * *',
   // #4120: daily fold of expired llm_egress_events rows into daily rollups.
@@ -332,6 +335,20 @@ export const JOB_SCHEDULES = {
   // domains; each row is only re-checked once ~23 h old, so the tick bounds how
   // late a daily re-check runs. :39 is free in every hour.
   'portal-domain-recheck': '39 * * * *',
+  // #11737 — hourly observation retention (agent health + software inventory
+  // observation history), report-only until each target's _RETENTION_ENFORCE.
+  // Hourly because both tables take rows continuously (every heartbeat, every
+  // 15-minute inventory); :41 is free in every hour and outside the ≡0 (mod 5)
+  // ticks.
+  'observation-retention': '41 * * * *',
+  // Portal registration W8 (#11385, plan D10) — hourly recovery sweep of the
+  // portal-directory-deprovision queue: re-enqueue stale `applying` runs, retry
+  // session purges, prune old runs. :51 is free in every hour and outside the
+  // ≡0 (mod 5) ticks.
+  'portal-directory-recover': '51 * * * *',
+  // Learned networks W01b (#12369): hourly last-seen refresh of shared learned-network rows from device
+  // confirmations. :16 was free in every hour and is outside the ≡0 (mod 5) ticks.
+  'learned-network-last-seen': '16 * * * *',
   // High-volume table retention W1 (#4342, #11588) — device telemetry tables,
   // report-only until each job's _RETENTION_ENFORCE=true. Daily tier lane
   // (≡ 3 mod 5), four slots in hour 11 pre-allocated by the retention plan.
