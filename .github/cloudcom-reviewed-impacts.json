@@ -454,7 +454,8 @@
         "apps/api/src/services/staffNativeLogin.test.ts",
         "apps/api/src/services/staffNativeLogin.ts",
         "apps/api/vitest.config.cloudcom-reviewed-db.ts",
-        "packages/ext-credentials/migrations/0004_credential_drafts.sql"
+        "packages/ext-credentials/migrations/0004_credential_drafts.sql",
+        "apps/api/src/services/deviceCascadeTables.ts"
       ],
       "tests": [
         "apps/api/src/__tests__/integration/cloudCommandCredentialCapture.integration.test.ts",
@@ -477,7 +478,9 @@
         "apps/api/src/services/staffNativeAuthority.test.ts",
         "apps/api/src/services/staffNativeAvailability.test.ts",
         "apps/api/src/services/staffNativeDirectory.test.ts",
-        "apps/api/src/services/staffNativeLogin.test.ts"
+        "apps/api/src/services/staffNativeLogin.test.ts",
+        "apps/api/src/routes/devices/cascadeDelete.test.ts",
+        "apps/api/src/routes/devices/moveOrg.coverage.test.ts"
       ],
       "commands": [
         {
@@ -498,6 +501,8 @@
             "src/services/staffNativeDirectory.test.ts",
             "src/services/staffNativeLogin.test.ts",
             "src/extensions/cloudCommandCredentialCapture.test.ts",
+            "src/routes/devices/cascadeDelete.test.ts",
+            "src/routes/devices/moveOrg.coverage.test.ts",
             "--maxWorkers=1"
           ],
           "cwd": "apps/api"
@@ -824,7 +829,8 @@
         "apps/web/src/pages/remote/native.astro",
         "apps/web/src/pages/remote/sign-in.astro",
         "apps/web/src/stores/auth.cfBootstrap.test.ts",
-        "apps/web/src/stores/auth.ts"
+        "apps/web/src/stores/auth.ts",
+        "apps/web/src/components/extensions/ExtensionElementHost.test.tsx"
       ],
       "tests": [
         "apps/portal/src/lib/api.test.ts",
@@ -841,7 +847,8 @@
         "apps/web/src/components/remote/staffNativeAuthorization.test.ts",
         "apps/web/src/components/remote/unifiedNativeSignIn.test.ts",
         "apps/web/src/components/security/securitySmoke.test.tsx",
-        "apps/web/src/stores/auth.cfBootstrap.test.ts"
+        "apps/web/src/stores/auth.cfBootstrap.test.ts",
+        "apps/web/src/components/extensions/ExtensionElementHost.test.tsx"
       ],
       "commands": [
         {
@@ -864,6 +871,7 @@
             "src/components/remote/unifiedNativeSignIn.test.ts",
             "src/components/security/securitySmoke.test.tsx",
             "src/stores/auth.cfBootstrap.test.ts",
+            "src/components/extensions/ExtensionElementHost.test.tsx",
             "--maxWorkers=1"
           ],
           "cwd": "apps/web"
