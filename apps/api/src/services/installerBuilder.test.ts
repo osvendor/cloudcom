@@ -246,7 +246,7 @@ describe('fetchRegularMsi', () => {
     await expect(fetchRegularMsi()).resolves.toEqual(asset);
     expect(safeFetchFollowingRedirectsMock).toHaveBeenCalledWith(
       'https://github.com/example/windows-signing/releases/download/v0.115.1/breeze-agent.msi',
-      { maxBytes: asset.length },
+      { maxBytes: asset.length, deadlineMs: 600_000 },
     );
   });
 
