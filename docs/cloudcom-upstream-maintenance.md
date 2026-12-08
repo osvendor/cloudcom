@@ -21,7 +21,7 @@ cleanup is a browser no-op because confirmed server session closure owns it.
 Preserve the custom Windows artifact source and existing signing trust.
 
 There are 45 new core migrations and no edited existing migrations. Rehearse
-the portal Entra identity backfill/drop with conflict and half-pair checks,
+the portal Entra identity final backfill with conflict and half-pair checks,
 tenant isolation and repeated migration execution against a fresh restored
 database. Review inactive security integration secret cleanup and changed
 empty policy override semantics. Preserve credential ciphertext, native
