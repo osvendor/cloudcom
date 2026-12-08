@@ -1178,7 +1178,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
   const renderNavItem = (item: NavItem, surface: NavSurface = 'sidebar') => {
     if (!isNavItemVisible(item)) return null;
     if (item.children !== undefined) {
-      const labels = forMobileOverlay ? true : showLabels;
+      const labels = surface === 'sidebar' ? showLabels : true;
       const groupId = `extension-group:${item.name}`;
       const hasActiveChild = item.children.some((child) => child.href === activeHref);
       const expanded = groupId in expandedSections
@@ -1219,7 +1219,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
                     key={child.href}
                     href={child.href}
                     aria-current={child.href === activeHref ? 'page' : undefined}
-                    onClick={forMobileOverlay ? () => closeMobileMenu() : undefined}
+                    onClick={surface === 'mobile' ? () => closeMobileMenu() : undefined}
                     className={cn(
                       'flex items-center rounded-md px-3 py-1.5 text-sm transition-colors',
                       child.href === activeHref ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',

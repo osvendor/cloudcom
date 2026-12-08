@@ -106,6 +106,10 @@ async function seedFixture(): Promise<Fixture> {
 function collectedFor(mappings: SyncFixtureMapping[]): CollectedSync {
   return {
     hostsSeen: 1,
+    keyResults: [],
+    uncertainHostIds: new Set(),
+    protectedDeviceIds: new Set(),
+    allKeysSucceeded: true,
     byMapping: new Map(mappings.map((mapping, index) => [mapping.id, {
       mappingId: mapping.id,
       metrics: null,
