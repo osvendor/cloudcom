@@ -1448,6 +1448,30 @@ describe('validateConfig', () => {
     },
   );
 
+  // Portal registration W8 (#11385, plan D7): an unrecognised value reports only; say so at boot.
+  it.each(['yes', 'on', 'enforce', '2'])(
+    'warns at boot, naming the variable, when PORTAL_DIRECTORY_DEPROVISION_ENFORCE=%j is not true/1/false/0',
+    (value) => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, PORTAL_DIRECTORY_DEPROVISION_ENFORCE: value }, () => {
+        validateConfig();
+        const lines = warnSpy.mock.calls.map((args) => String(args[0])).filter((line) => line.includes('PORTAL_DIRECTORY_DEPROVISION_ENFORCE'));
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toContain('report-only');
+      });
+      warnSpy.mockRestore();
+    },
+  );
+
+  it.each(['true', '1', 'false', '0', '', ' TRUE '])('does not warn about PORTAL_DIRECTORY_DEPROVISION_ENFORCE=%j', (value) => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    withEnv({ ...validEnv, PORTAL_DIRECTORY_DEPROVISION_ENFORCE: value }, () => {
+      validateConfig();
+      expect(warnSpy.mock.calls.some((args) => String(args[0]).includes('PORTAL_DIRECTORY_DEPROVISION_ENFORCE'))).toBe(false);
+    });
+    warnSpy.mockRestore();
+  });
+
   it.each(['2147483648', '52428800', ''])('does not warn about TICKET_IMPORT_MAX_BYTES_PER_HOUR=%j', (value) => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     withEnv({ ...validEnv, TICKET_IMPORT_MAX_BYTES_PER_HOUR: value }, () => {
@@ -1462,6 +1486,8 @@ describe('validateConfig', () => {
     ['TICKET_IMPORT_SLICE_MS', '5min'],
     ['TICKET_IMPORT_LEASE_MS', '-1'],
     ['TICKET_IMPORT_MAX_TICKET_BYTES', '256MiB'],
+    ['TICKET_IMPORT_MAX_TICKET_ARTICLES', '10k'],
+    ['TICKET_IMPORT_MAX_TICKET_READ_BYTES', '256MiB'],
   ])('warns at boot when %s=%j is not a plain positive integer', (key, value) => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     withEnv({ ...validEnv, [key]: value }, () => {
@@ -3251,6 +3277,12 @@ describe('validateConfig', () => {
     });
   });
 
+  it('validate rejects a non-boolean BREEZE_BROWSER_DESKTOP_ENABLED', () => {
+    withEnv({ ...validEnv, BREEZE_BROWSER_DESKTOP_ENABLED: 'maybe' }, () => {
+      expect(() => validateConfig()).toThrow(/BREEZE_BROWSER_DESKTOP_ENABLED must be a boolean/);
+    });
+  });
+
   it('rejects a non-boolean BREEZE_OEM_UPDATES_ENABLED', () => {
     withEnv({ ...validEnv, BREEZE_OEM_UPDATES_ENABLED: 'maybe' }, () => {
       expect(() => validateConfig()).toThrow(/BREEZE_OEM_UPDATES_ENABLED must be a boolean/);
@@ -3268,6 +3300,53 @@ describe('validateConfig', () => {
       expect(() => validateConfig()).toThrow(/BREEZE_OEM_UPDATES_DISABLED_LANES.*dels/);
     });
     withEnv({ ...validEnv, BREEZE_OEM_UPDATES_DISABLED_LANES: 'dell, HP' }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+  });
+
+  // Vendor canary (#11065 observe-first): who may run best-guess vendor code.
+  describe('BREEZE_VENDOR_CANARY_PARTNER_IDS', () => {
+    const a = 'aaaaaaaa-0000-4000-8000-000000000001';
+    const b = 'bbbbbbbb-0000-4000-8000-000000000002';
+    const c = 'cccccccc-0000-4000-8000-000000000003';
+    const d = 'dddddddd-0000-4000-8000-000000000004';
+
+    it('malformed UUID fails validate', () => {
+      withEnv({ ...validEnv, BREEZE_VENDOR_CANARY_PARTNER_IDS: `${a},not-a-uuid` }, () => {
+        expect(() => validateConfig()).toThrow(/BREEZE_VENDOR_CANARY_PARTNER_IDS/);
+      });
+    });
+
+    it('a value that parses to nothing fails validate', () => {
+      withEnv({ ...validEnv, BREEZE_VENDOR_CANARY_PARTNER_IDS: ' , ' }, () => {
+        expect(() => validateConfig()).toThrow(/BREEZE_VENDOR_CANARY_PARTNER_IDS/);
+      });
+    });
+
+    it('more than 3 ids fails validate', () => {
+      withEnv({ ...validEnv, BREEZE_VENDOR_CANARY_PARTNER_IDS: [a, b, c, d].join(',') }, () => {
+        expect(() => validateConfig()).toThrow(/BREEZE_VENDOR_CANARY_PARTNER_IDS.*at most 3/);
+      });
+    });
+
+    it('allowed under NODE_ENV=production', () => {
+      withEnv({ ...workspaceProdEnv, BREEZE_VENDOR_CANARY_PARTNER_IDS: `${a}, ${b}` }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+    });
+
+    it('empty is allowed: every stage is off', () => {
+      withEnv({ ...validEnv, BREEZE_VENDOR_CANARY_PARTNER_IDS: '' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+    });
+  });
+
+  it('rejects an unknown pair in BREEZE_VENDOR_CANARY_DISABLED: a typo would stop nothing', () => {
+    withEnv({ ...validEnv, BREEZE_VENDOR_CANARY_DISABLED: 'oem_updates:hp,oem_update:lenovo' }, () => {
+      expect(() => validateConfig()).toThrow(/BREEZE_VENDOR_CANARY_DISABLED.*oem_update:lenovo/);
+    });
+    withEnv({ ...validEnv, BREEZE_VENDOR_CANARY_DISABLED: 'oem_updates:HP, wake_on_lan:lenovo' }, () => {
       expect(() => validateConfig()).not.toThrow();
     });
   });
@@ -4193,6 +4272,28 @@ describe('FLOWS_ENABLED boolean guard', () => {
   it.each(['maybe', 'ture', 'enabled', 'y'])('refuses boot on the near-miss value %s', (value) => {
     withEnv({ ...validEnv, FLOWS_ENABLED: value }, () => {
       expect(() => validateConfig()).toThrow(/FLOWS_ENABLED must be a boolean/);
+    });
+  });
+});
+
+describe('LEARNED_NETWORKS_INGEST_ENABLED boolean guard', () => {
+  it('is declared in the schema, so the superRefine rule actually runs', () => {
+    expect(ENV_SCHEMA_KEYS).toContain('LEARNED_NETWORKS_INGEST_ENABLED');
+    expect(buildEnvParseInput({ LEARNED_NETWORKS_INGEST_ENABLED: 'sentinel' }).LEARNED_NETWORKS_INGEST_ENABLED).toBe('sentinel');
+  });
+
+  it.each(['true', 'false', '1', '0', 'yes', 'no', 'on', 'off', 'FALSE', ' off ', ''])(
+    'accepts %j',
+    (value) => {
+      withEnv({ ...validEnv, LEARNED_NETWORKS_INGEST_ENABLED: value }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+    },
+  );
+
+  it.each(['maybe', 'ture', 'enabled', 'y'])('refuses boot on the near-miss value %s', (value) => {
+    withEnv({ ...validEnv, LEARNED_NETWORKS_INGEST_ENABLED: value }, () => {
+      expect(() => validateConfig()).toThrow(/LEARNED_NETWORKS_INGEST_ENABLED must be a boolean/);
     });
   });
 });

@@ -525,7 +525,8 @@
         "unverified": "Non vérifié",
         "failed": "Échec de la vérification",
         "failedWithSummary": "Échec de la vérification : {{summary}}",
-        "stale": "À revérifier : point de terminaison modifié"
+        "stale": "À revérifier : point de terminaison modifié",
+        "invalid": "Enregistrement de vérification illisible : revérifier"
       },
       "setPriceToEnable": "Définissez un prix pour activer",
       "manual": {
@@ -595,7 +596,7 @@
       "verify": "Vérifier",
       "verifyQueued": "Vérification du modèle mise en file d'attente",
       "verifyFailed": "Impossible de mettre la vérification du modèle en file d'attente.",
-      "verifyGatewayHint": "Exécute un court test d'appel d'outils sur votre point de terminaison (consomme quelques milliers de jetons).",
+      "verifyGatewayHint": "Exécute un test d'appel d'outils sur votre point de terminaison. Voir la note sur les coûts ci-dessus.",
       "remove": "Retirer le modèle",
       "removeTitle": "Retirer ce modèle ?",
       "removeMessage": "« {{model}} » sera supprimé de cette connexion. L’historique d’utilisation et de coûts est conservé. Vous pourrez le rajouter plus tard.",
@@ -635,7 +636,7 @@
           "discovered": "indiquée par le point de terminaison"
         },
         "windowObserved": "Fenêtre de contexte : {{tokens}} jetons (signalée par le point de terminaison {{age}}).",
-        "observedStale": "Le point de terminaison a signalé {{tokens}} jetons pour la dernière fois {{age}}. Ce signalement date de plus d’une heure ou d’une configuration précédente du point de terminaison ; il ne limite donc plus rien.",
+        "observedStale": "Le point de terminaison a signalé {{tokens}} jetons pour la dernière fois {{age}}. Une configuration ultérieure du point de terminaison ou la liste des modèles a remplacé ce signalement ; il ne limite donc plus rien.",
         "overrideLabel": "Remplacement de la fenêtre de contexte (jetons)",
         "overrideHint": "Pour les modèles de votre propre point de terminaison compatible OpenAI uniquement. Laissez vide pour utiliser ce que le point de terminaison indique ou signale. Les nouvelles conversations utilisent la valeur modifiée ; les conversations ouvertes conservent leur limite actuelle, sauf si le profil qu’elles utilisent change.",
         "surfacesTitle": "Ce qu’utilise actuellement chaque fonctionnalité",
@@ -1010,6 +1011,7 @@
     "noLogo": "Pas de logo",
     "uploadImage": "Télécharger l’image",
     "imageHelp": "PNG, JPEG ou WebP, jusqu’à 400 Ko après encodage ; les grandes images sont réduites à 800 px.",
+    "logoLowRes": "Ce logo fait {{width}} × {{height}} px. Les rapports, devis et factures l’impriment jusqu’à environ 64 mm (2,5 po) de large ; il paraîtra donc flou à l’impression. Importez une version d’au moins 600 px sur son côté le plus long.",
     "invalidSavedLogo": "Les données du logo enregistré sont invalides. Supprimez le logo ou téléversez-en un nouveau.",
     "pasteUrl": "Ou coller une image URL",
     "customCss": "Personnalisé CSS",
@@ -2943,7 +2945,8 @@
         "not_found": "pas un script visible par le propriétaire de cet agent",
         "not_in_partner_baseline": "absent du référentiel du partenaire",
         "run_script_not_allowed": "« Exécuter un script » n'est pas autorisé pour cet agent"
-      }
+      },
+      "circuitOpen": "Le disjoncteur de cet agent est déclenché pour cette organisation : aucune exécution n'a été lancée. Réinitialisez-le depuis la ligne de l'agent pour le relancer."
     },
     "actions": {
       "add": "Nouvel agent",
@@ -3348,7 +3351,8 @@
           "turnCount": "Tours",
           "summary": "Résumé",
           "computeCost": "Calcul",
-          "computeEstimated": "(estimé)"
+          "computeEstimated": "(estimé)",
+          "scope": "Périmètre"
         },
         "flags": {
           "budgetExceeded": "Budget dépassé",
@@ -3434,6 +3438,24 @@
           "partialNote": "Comptabilisation partielle tant que l'autorisation de politique sans surveillance est désactivée — l'exposition réelle peut être sous-estimée.",
           "unavailable": "Aucune politique d'agent active pour l'organisation de cette exécution.",
           "loading": "Chargement du budget…"
+        },
+        "scope": {
+          "org_one": "Toute l'organisation ({{count}} appareil au lancement)",
+          "org_other": "Toute l'organisation ({{count}} appareils au lancement)",
+          "site_one": "Site {{name}} ({{count}} appareil au lancement)",
+          "site_other": "Site {{name}} ({{count}} appareils au lancement)",
+          "siteUnnamed_one": "Un site ({{count}} appareil au lancement)",
+          "siteUnnamed_other": "Un site ({{count}} appareils au lancement)",
+          "devices_one": "{{count}} appareil sélectionné",
+          "devices_other": "{{count}} appareils sélectionnés"
+        },
+        "chain": {
+          "title": "Cette investigation",
+          "description": "Chaque étape prolongeait une étape précédente et pouvait utiliser les fichiers produits par les étapes antérieures.",
+          "step": "Étape {{step}}",
+          "current": "Cette exécution",
+          "open": "Ouvrir l'exécution",
+          "noGoal": "Aucun objectif enregistré"
         }
       },
       "triage": {
@@ -5098,6 +5120,27 @@
           "hint": "Plafond total de dépenses par jour pour toutes les exécutions de cet agent."
         }
       }
+    },
+    "circuit": {
+      "badge": "Disjoncteur déclenché",
+      "openedSince": "En pause dans {{org}} depuis le {{at}}.",
+      "opened": "En pause dans {{org}}.",
+      "reason": "Motif : {{reason}}",
+      "reset": "Réinitialiser",
+      "dialog": {
+        "title": "Réinitialiser le disjoncteur ?",
+        "message": "{{agent}} pourra de nouveau s'exécuter dans {{org}}. Si la cause des échecs n'est pas corrigée, il repassera en pause après le même nombre d'échecs.",
+        "reasonLabel": "Motif (enregistré dans le journal d'audit)",
+        "reasonPlaceholder": "Par exemple : la passerelle du modèle répond de nouveau",
+        "confirm": "Réinitialiser le disjoncteur"
+      },
+      "toasts": {
+        "reset": "Disjoncteur réinitialisé. L'agent peut de nouveau s'exécuter.",
+        "resetFailed": "Échec de la réinitialisation du disjoncteur."
+      },
+      "errors": {
+        "mfaRequired": "La réinitialisation nécessite une session ouverte avec l'authentification à deux facteurs. Reconnectez-vous avec votre second facteur."
+      }
     }
   },
   "apiKeyForm": {
@@ -5229,7 +5272,7 @@
     "deviceRevoked": "Appareil révoqué",
     "deviceRenamed": "Appareil renommé",
     "approvalSecurity": "Sécurité de l’approbation",
-    "theseDevicesCanConfirmHighRiskApprovalsPrivilegedAccessA": "Ces appareils peuvent confirmer les approbations à haut risque (accès privilégié, actions IA) à l’aide d’un biométrie. Votre téléphone s’enregistre automatiquement lorsque vous vous connectez à l’application mobile Breeze ; vous pouvez également enregistrer ce navigateur avec Windows Hello ou Touch ID. Tout cela est optionnel — les approbations fonctionnent toujours sans cela.",
+    "theseDevicesCanConfirmHighRiskApprovalsPrivilegedAccessA": "Ces appareils peuvent confirmer les approbations à haut risque (accès privilégié, actions IA) à l’aide d’un biométrie. Votre téléphone s’enregistre automatiquement lorsque vous vous connectez à l’application mobile Breeze ; vous pouvez également enregistrer ce navigateur avec Windows Hello ou Touch ID. L’approbation d’une demande à risque élevé ou critique exige l’un de ces appareils, sauf si la politique d’approbation de votre partenaire désactive cette exigence. Les autres approbations fonctionnent sans.",
     "loadingApproverDevices": "Chargement des appau-dessus...",
     "tryAgain": "Réessayer",
     "noApproverDevicesRegisteredYetSignInToTheBreezeMobileApp": "Aucun appareil d’approbation n’est encore enregistré. Connectez-vous à l’application mobile Breeze sur votre téléphone et elle apparaît automatiquement ici, ou inscrivez-vous à ce navigateur ci-dessous pour approuver avec une biométrie.",
@@ -5266,14 +5309,19 @@
     "useYourPasskeyOrAuthenticatorCodeInstead": "Utilisez plutôt votre clé d’accès ou votre code d’authentification — actualisez la page pour mettre à jour vos options.",
     "pendingActivatesOnFirstApproval": "En attente — s’active à la première approbation",
     "sessionExpiredReloadAndTryAgain": "Session expirée — actualisez la page et réessayez.",
-    "registrationCancelled": "L’enregistrement a été annulé."
+    "registrationCancelled": "L’enregistrement a été annulé.",
+    "ssoVerificationExpired": "La vérification auprès de votre fournisseur d'identité a expiré ou a déjà été utilisée. Vérifiez à nouveau pour enregistrer cet appareil.",
+    "signInOptionsChanged": "Vos options de connexion ont changé. Rechargez la page et réessayez."
   },
   "stepUpPrompt": {
     "youWillConfirmWithYourPasskey": "Vous confirmerez avec votre clé d’accès (Touch ID / Windows Hello) lors de l’enregistrement.",
     "authenticatorCode": "Code d’authentification",
     "confirmYourPassword": "Confirmez votre mot de passe",
     "switchToAuthenticatorCode": "Utiliser plutôt l’application d’authentification",
-    "usePasskeyInstead": "Utiliser plutôt votre clé d’accès"
+    "usePasskeyInstead": "Utiliser plutôt votre clé d’accès",
+    "ssoVerifyFirst": "Ce compte se connecte via votre fournisseur d'identité et n'a pas de mot de passe. Vérifiez d'abord auprès de votre fournisseur, puis enregistrez cet appareil.",
+    "ssoVerifyButton": "Vérifier auprès de votre fournisseur d'identité",
+    "ssoVerified": "Identité vérifiée. Enregistrez cet appareil dans les 5 minutes."
   },
   "cannedResponsesCard": {
     "cannedResponses": "Réponses préfabriquées",
@@ -5532,7 +5580,12 @@
     "networkError": "Erreur réseau",
     "networkErrorDuringRevoke": "Erreur réseau lors de la révocation",
     "revoking": "Révoque...",
-    "revoke": "Révoquer"
+    "revoke": "Révoquer",
+    "toolListFull": "Liste d’outils : complète",
+    "toolListProgressive": "Liste d’outils : progressive",
+    "toolListDefault": "Liste d’outils : valeur par défaut du déploiement",
+    "toolListMixed": "Liste d’outils : varie selon la connexion",
+    "toolListHint": "Chaque personne la définit pour sa propre connexion sous Compte → Applications connectées."
   },
   "mFASettings": {
     "saveRecoveryCodesDescription": "Conservez ces codes en lieu sûr. Chaque code est utilisable une seule fois. Ils ne peuvent pas être affichés à nouveau.",
@@ -5880,7 +5933,8 @@
   "settingsSectionNav": {
     "settingsSection": "Section des paramètres",
     "settingsSections": "Sections des paramètres",
-    "unsavedChanges": "{{label}} (changements non enregistrés)"
+    "unsavedChanges": "{{label}} (changements non enregistrés)",
+    "withStatus": "{{name}}, {{status}}"
   },
   "ssoProviderForm": {
     "providerNameIsRequired": "Le nom du fournisseur est requis",
@@ -8045,7 +8099,18 @@
     "saved": "Paramètres de rédaction de scripts enregistrés.",
     "saveFailed": "Ces paramètres n'ont pas pu être enregistrés.",
     "loading": "Chargement…",
-    "loadFailed": "Les paramètres de rédaction de scripts n'ont pas pu être chargés."
+    "loadFailed": "Les paramètres de rédaction de scripts n'ont pas pu être chargés.",
+    "mcpCeiling": {
+      "title": "Exécutions de scripts MCP sans supervision",
+      "description": "Le risque évalué le plus élevé auquel un principal MCP listé dans MCP_UNATTENDED_TIER3_PRINCIPALS peut exécuter un script proposé par l'IA sans approbation humaine, jusqu'à Moyen. L'exécution doit aussi respecter les règles de la voie de scripts sans surveillance pour l'organisation de l'appareil : son activation, les classes d'impact autorisées, les ressources protégées, le disjoncteur et la limite horaire. Au-delà du plafond, chaque exécution doit être approuvée.",
+      "label": "Exécuter sans approbation jusqu’à",
+      "options": {
+        "none": "Jamais (toujours exiger une approbation)",
+        "low": "Faible",
+        "medium": "Moyen"
+      },
+      "stepUpBody": "Relever ce plafond nécessite une nouvelle vérification de sécurité. Confirmez, puis sélectionnez Enregistrer de nouveau."
+    }
   },
   "ticketingHubPage": {
     "heading": "Paramètres de tickets",
@@ -8289,6 +8354,10 @@
     "heading": "Offre et fonctionnalités",
     "description": "Ce que comprend votre offre. Les fonctionnalités verrouillées restent visibles pour que vous voyiez ce qu’une montée en gamme apporte.",
     "currentPlan": "Offre actuelle",
+    "changePlan": "Changer d’offre",
+    "enrollmentPaused": "L’inscription de nouveaux appareils est suspendue : {{active}} sur {{limit}} appareils.",
+    "enrollmentPausedNoCounts": "L’inscription de nouveaux appareils est suspendue, car votre compte a atteint sa limite d’appareils.",
+    "enrollmentPausedChangePlan": "Changez d’offre pour en ajouter davantage.",
     "plans": {
       "free": "Gratuite",
       "starter": "Starter",
@@ -8524,6 +8593,7 @@
     "pickUser": "Sélectionner un technicien",
     "pickPrompt": "Faites un choix ci-dessus pour voir sa mémoire.",
     "showContent": "Afficher le contenu",
+    "subjectFallback": "Consigne permanente",
     "hideContent": "Masquer le contenu",
     "conversationUnavailable": "Cette conversation n'est plus disponible.",
     "usersLoadFailed": "Impossible de charger les techniciens."
@@ -8814,5 +8884,169 @@
     },
     "refreshFailed": "Impossible d’actualiser les demandes d’accès : cette liste n’est peut-être plus à jour.",
     "more": "Affichage des {{count}} premières demandes. Traitez-les pour voir les suivantes."
+  },
+  "portalDirectory": {
+    "title": "Déprovisionnement via l’annuaire",
+    "descriptionMicrosoft": "Lorsque votre client désactive ou supprime quelqu’un dans Microsoft Entra, la connexion Microsoft de cette personne est désactivée ici. Seules les lectures complètes de l’annuaire comptent.",
+    "descriptionGoogle": "Lorsque votre client suspend ou supprime quelqu’un dans Google Workspace, la connexion Google de cette personne est désactivée ici. Seules les lectures complètes de l’annuaire comptent.",
+    "descriptionBoth": "Lorsque votre client désactive, suspend ou supprime quelqu’un dans Microsoft Entra ou Google Workspace, la connexion via l’annuaire de cette personne est désactivée ici. Seules les lectures complètes de l’annuaire comptent.",
+    "loading": "Chargement du déprovisionnement via l’annuaire…",
+    "empty": "L’annuaire ne signale personne.",
+    "mode": {
+      "report": "Rapport uniquement : personne n’est encore désactivé automatiquement. La liste ci-dessous montre ce qui se produirait.",
+      "enforce": "Activé : les personnes que l’annuaire désactive ou supprime perdent leur connexion via l’annuaire. Le premier lot de chaque annuaire attend votre décision."
+    },
+    "sources": {
+      "entra": "Microsoft",
+      "google": "Google"
+    },
+    "source": {
+      "never": "Aucune lecture de l’annuaire pour l’instant.",
+      "lastRead": "Dernière lecture {{when}}",
+      "evaluated_one": "Lecture complète : {{count}} personne dans l’annuaire.",
+      "evaluated_other": "Lecture complète : {{count}} personnes dans l’annuaire.",
+      "suspectShrink": "L’annuaire a fortement diminué depuis la lecture précédente, donc rien n’a été modifié. Une seconde lecture doit d’abord le confirmer.",
+      "nothingChanged": "Rien n’a changé.",
+      "tenantLink": "Prouver votre tenant Microsoft"
+    },
+    "runReasons": {
+      "tenant_not_proven": "Le tenant Microsoft de cette organisation n’est pas prouvé.",
+      "tenant_mismatch": "La connexion Microsoft 365 lit un autre tenant que celui prouvé pour cette organisation.",
+      "connection_inactive": "La connexion à l’annuaire n’est pas active.",
+      "org_inactive": "Cette organisation ou son partenaire n’est pas actif.",
+      "sync_incomplete": "La dernière lecture de l’annuaire était incomplète, donc rien n’a été modifié.",
+      "directory_too_large": "Cet annuaire dépasse la limite de synchronisation ; le déprovisionnement n’est pas disponible. Utilisez plutôt le provisionnement SCIM lorsqu’il sera disponible.",
+      "scope_missing": "Il manque le périmètre admin.directory.user à la délégation à l’échelle du domaine de la connexion Google.",
+      "access_denied": "Google a refusé l’accès à l’annuaire.",
+      "unavailable": "L’annuaire est injoignable.",
+      "connection_invalid": "Les identifiants de la connexion Google n’ont pas pu être utilisés.",
+      "admin_not_admin": "Le compte administrateur de la connexion Google n’est plus un administrateur actif.",
+      "mixed_customer": "La liste Google mélangeait des utilisateurs d’un autre Workspace.",
+      "malformed": "L’annuaire a renvoyé des utilisateurs illisibles.",
+      "unknown": "La lecture n’a pas été utilisée."
+    },
+    "holdReasons": {
+      "first_enforcement": "première fois pour cet annuaire",
+      "threshold": "plus de personnes que d’habitude"
+    },
+    "held": {
+      "summary_one": "{{source}} : {{count}} personne attend votre décision.",
+      "summary_other": "{{source}} : {{count}} personnes attendent votre décision.",
+      "because": "Mis en attente : {{reason}}.",
+      "apply": "Appliquer",
+      "dismiss": "Ignorer"
+    },
+    "confirm": {
+      "applyTitle": "Désactiver ces connexions ?",
+      "applyMessage_one": "Cela désactive la connexion via l’annuaire de {{count}} personne et désactive son compte si elle n’a aucun autre moyen de se connecter. Mis en attente : {{reason}}. Vous pouvez restaurer chaque personne depuis la liste des utilisateurs.",
+      "applyMessage_other": "Cela désactive la connexion via l’annuaire de {{count}} personnes et désactive chaque compte qui n’a aucun autre moyen de se connecter. Mis en attente : {{reason}}. Vous pouvez restaurer chaque personne depuis la liste des utilisateurs.",
+      "dismissTitle": "Ignorer ce lot ?",
+      "dismissMessage_one": "Rien ne change. {{count}} personne reste exemptée jusqu’à ce qu’une lecture plus récente de l’annuaire la montre activée. Mis en attente : {{reason}}.",
+      "dismissMessage_other": "Rien ne change. {{count}} personnes restent exemptées jusqu’à ce qu’une lecture plus récente de l’annuaire les montre activées. Mis en attente : {{reason}}."
+    },
+    "columns": {
+      "person": "Personne",
+      "provider": "Annuaire",
+      "reason": "Ce que dit l’annuaire",
+      "effect": "Effet"
+    },
+    "actionReasons": {
+      "account_disabled": "Désactivée dans l’annuaire",
+      "absent": "Supprimée de l’annuaire",
+      "suspended": "Suspendue dans l’annuaire",
+      "archived": "Archivée dans l’annuaire"
+    },
+    "effects": {
+      "identity_and_account": "Désactive le compte",
+      "identityEntra": "Désactive uniquement la connexion Microsoft",
+      "identityGoogle": "Désactive uniquement la connexion Google"
+    },
+    "tags": {
+      "keepsPassword": "Conserve l’accès par mot de passe",
+      "rearmed": "Restaurée ou ignorée par votre équipe ; l’annuaire signale toujours cette personne comme désactivée"
+    },
+    "blockers": {
+      "entra_directory": "l’annuaire Microsoft",
+      "google_directory": "l’annuaire Google",
+      "scim": "le provisionnement SCIM",
+      "msp": "votre équipe",
+      "unknown": "une autre source"
+    },
+    "users": {
+      "disabledEntra": "Connexion Microsoft désactivée par {{blockers}}",
+      "disabledGoogle": "Connexion Google désactivée par {{blockers}}",
+      "restore": "Restaurer",
+      "remove": "Retirer la connexion",
+      "disabledBy": {
+        "msp": "Désactivée par votre équipe",
+        "directory": "Désactivée par l’annuaire",
+        "scim": "Désactivée par le provisionnement SCIM"
+      }
+    },
+    "restore": {
+      "title": "Restaurer cette méthode de connexion ?",
+      "message": "Réactive la connexion {{provider}} pour {{email}} et lève tous les blocages : {{blockers}}.",
+      "rearmNote": "L’annuaire ne la désactivera plus tant qu’une lecture plus récente de l’annuaire ne montre pas cette personne comme activée.",
+      "reactivate": "Réactiver aussi le compte",
+      "confirmMsp": "Votre équipe a désactivé ce compte. Je veux le réactiver."
+    },
+    "remove": {
+      "title": "Retirer cette méthode de connexion ?",
+      "message": "Retire la connexion {{provider}} désactivée de {{email}}. À utiliser lorsque la personne a été supprimée puis recréée dans l’annuaire. S’il s’agissait de sa seule méthode de connexion, réactivez le compte et envoyez une invitation."
+    },
+    "toasts": {
+      "applying": "Application du lot en cours. Les changements apparaîtront ici sous peu.",
+      "dismissed": "Lot ignoré",
+      "restored": "Méthode de connexion restaurée",
+      "removed": "Méthode de connexion retirée"
+    },
+    "errors": {
+      "load": "Impossible de charger le déprovisionnement via l’annuaire.",
+      "decide": "Impossible d’enregistrer votre décision.",
+      "stale": "Ce lot a changé depuis que vous l’avez ouvert. Consultez la liste actualisée et réessayez.",
+      "notHeld": "Ce lot n’attend plus de décision.",
+      "enforcementOff": "Le déprovisionnement est en mode rapport uniquement sur ce serveur, il n’y a donc rien à appliquer."
+    }
+  },
+  "portalScim": {
+    "title": "Provisionnement Microsoft Entra (SCIM)",
+    "description": "Laissez le tenant Entra du client créer des comptes du portail pour les personnes affectées à l’application Breeze Portal, et les désactiver à leur départ.",
+    "loading": "Chargement du provisionnement…",
+    "retry": "Réessayer",
+    "refreshFailed": "Impossible d'actualiser. Les informations affichées ne sont peut-être pas à jour.",
+    "needsTenant": "Prouvez ci-dessus le tenant Microsoft de cette organisation avant de configurer le provisionnement.",
+    "tenantUrl": "URL du locataire",
+    "noBaseUrl": "L’adresse publique de l’API n’est pas configurée, l’URL du tenant ne peut donc pas être affichée. Demandez à votre administrateur de définir PUBLIC_API_URL.",
+    "counts": "{{provisioned}} provisionnés · {{deactivated}} désactivés par l’annuaire",
+    "secretOnce": "Copiez ce jeton maintenant et collez-le dans le champ Jeton secret de l’application Entra. Il ne sera plus affiché.",
+    "secretToken": "Jeton secret",
+    "secretDone": "Je l’ai copié",
+    "lastUsed": "Dernière utilisation {{date}}",
+    "neverUsed": "Pas encore utilisé",
+    "notWorking": "Ne fonctionne pas : le tenant prouvé de cette organisation a changé",
+    "revoke": "Révoquer",
+    "label": "Nom du jeton",
+    "create": "Créer un jeton de provisionnement",
+    "createSubmit": "Créer",
+    "cancel": "Annuler",
+    "copy": "Copier",
+    "copied": "Copié",
+    "copyFailed": "Impossible de copier dans le presse-papiers.",
+    "revokeConfirm": {
+      "title": "Révoquer ce jeton de provisionnement ?",
+      "message": "Entra cesse immédiatement de provisionner avec « {{label}} ». Les personnes déjà provisionnées conservent leur compte."
+    },
+    "toasts": {
+      "created": "Jeton de provisionnement créé.",
+      "revoked": "Jeton de provisionnement révoqué."
+    },
+    "errors": {
+      "load": "Impossible de charger le provisionnement.",
+      "create": "Impossible de créer le jeton de provisionnement.",
+      "revoke": "Impossible de révoquer le jeton de provisionnement.",
+      "tenantNotProven": "Prouvez le tenant Microsoft de cette organisation avant de créer un jeton de provisionnement.",
+      "limit": "Cette organisation a déjà deux jetons de provisionnement actifs. Révoquez-en un d’abord.",
+      "notFound": "Ce jeton de provisionnement n’existe plus."
+    }
   }
 }

@@ -525,7 +525,8 @@
         "unverified": "Nicht geprüft",
         "failed": "Prüfung fehlgeschlagen",
         "failedWithSummary": "Prüfung fehlgeschlagen: {{summary}}",
-        "stale": "Erneut prüfen: Endpunkt geändert"
+        "stale": "Erneut prüfen: Endpunkt geändert",
+        "invalid": "Prüfdatensatz unlesbar: erneut prüfen"
       },
       "setPriceToEnable": "Preis festlegen, um zu aktivieren",
       "manual": {
@@ -595,7 +596,7 @@
       "verify": "Prüfen",
       "verifyQueued": "Modellprüfung eingeplant",
       "verifyFailed": "Die Modellprüfung konnte nicht eingeplant werden.",
-      "verifyGatewayHint": "Führt einen kurzen Tool-Calling-Test gegen Ihren Endpunkt aus (verbraucht einige tausend Tokens).",
+      "verifyGatewayHint": "Führt einen Tool-Calling-Test gegen Ihren Endpunkt aus. Siehe den Kostenhinweis oben.",
       "remove": "Modell entfernen",
       "removeTitle": "Dieses Modell entfernen?",
       "removeMessage": "„{{model}}“ wird aus dieser Verbindung gelöscht. Bisherige Nutzungs- und Kostendaten bleiben erhalten. Sie können es später erneut hinzufügen.",
@@ -635,7 +636,7 @@
           "discovered": "vom Endpunkt aufgelistet"
         },
         "windowObserved": "Kontextfenster: {{tokens}} Tokens (vom Endpunkt gemeldet {{age}}).",
-        "observedStale": "Der Endpunkt hat zuletzt {{age}} {{tokens}} Tokens gemeldet. Diese Meldung ist über eine Stunde alt oder stammt aus einer früheren Endpunkt-Einrichtung und schränkt daher nichts mehr ein.",
+        "observedStale": "Der Endpunkt hat zuletzt {{age}} {{tokens}} Tokens gemeldet. Eine spätere Endpunkt-Einrichtung oder die Modellliste hat diese Meldung ersetzt; sie schränkt daher nichts mehr ein.",
         "overrideLabel": "Überschreibung des Kontextfensters (Tokens)",
         "overrideHint": "Nur für Modelle auf Ihrem eigenen OpenAI-kompatiblen Endpunkt. Leer lassen, um zu verwenden, was der Endpunkt auflistet oder meldet. Neue Unterhaltungen verwenden einen geänderten Wert; offene behalten ihr aktuelles Limit, außer das von ihnen verwendete Profil ändert sich.",
         "surfacesTitle": "Was jede Funktion derzeit verwendet",
@@ -1010,6 +1011,7 @@
     "noLogo": "Kein Logo",
     "uploadImage": "Bild hochladen",
     "imageHelp": "PNG, JPEG oder WebP, bis zu 400 KB nach der Kodierung; große Bilder werden auf 800 px verkleinert.",
+    "logoLowRes": "Dieses Logo ist {{width}} × {{height}} px groß. Berichte, Angebote und Rechnungen drucken es bis zu etwa 64 mm (2,5 Zoll) breit, daher wirkt es im Druck unscharf. Laden Sie eine Version hoch, deren längste Seite mindestens 600 px misst.",
     "invalidSavedLogo": "Die gespeicherten Logodaten sind ungültig. Entfernen Sie es oder laden Sie ein neues hoch.",
     "pasteUrl": "Oder fügen Sie ein Bild ein URL",
     "customCss": "Benutzerdefiniertes CSS",
@@ -2943,7 +2945,8 @@
         "not_found": "kein Skript, das der Besitzer dieses Agenten sehen kann",
         "not_in_partner_baseline": "nicht in der Partner-Baseline",
         "run_script_not_allowed": "„Skript ausführen“ ist für diesen Agenten nicht erlaubt"
-      }
+      },
+      "circuitOpen": "Der Schutzschalter dieses Agenten ist für diese Organisation ausgelöst, daher wurde kein Lauf gestartet. Setzen Sie ihn in der Zeile des Agenten zurück, um ihn wieder auszuführen."
     },
     "actions": {
       "add": "Neuer Agent",
@@ -3348,7 +3351,8 @@
           "turnCount": "Runden",
           "summary": "Zusammenfassung",
           "computeCost": "Rechenkosten",
-          "computeEstimated": "(geschätzt)"
+          "computeEstimated": "(geschätzt)",
+          "scope": "Umfang"
         },
         "flags": {
           "budgetExceeded": "Budget überschritten",
@@ -3434,6 +3438,24 @@
           "partialNote": "Teilweise Erfassung, solange die unbeaufsichtigte Richtlinienautorisierung deaktiviert ist — die tatsächliche Nutzung kann höher sein.",
           "unavailable": "Keine aktive Agentenrichtlinie für die Organisation dieses Laufs.",
           "loading": "Budget wird geladen…"
+        },
+        "scope": {
+          "org_one": "Gesamte Organisation ({{count}} Gerät zum Startzeitpunkt)",
+          "org_other": "Gesamte Organisation ({{count}} Geräte zum Startzeitpunkt)",
+          "site_one": "Standort {{name}} ({{count}} Gerät zum Startzeitpunkt)",
+          "site_other": "Standort {{name}} ({{count}} Geräte zum Startzeitpunkt)",
+          "siteUnnamed_one": "Ein Standort ({{count}} Gerät zum Startzeitpunkt)",
+          "siteUnnamed_other": "Ein Standort ({{count}} Geräte zum Startzeitpunkt)",
+          "devices_one": "{{count}} ausgewähltes Gerät",
+          "devices_other": "{{count}} ausgewählte Geräte"
+        },
+        "chain": {
+          "title": "Diese Untersuchung",
+          "description": "Jeder Schritt setzte einen früheren fort und konnte die Dateien nutzen, die frühere Schritte erzeugt haben.",
+          "step": "Schritt {{step}}",
+          "current": "Dieser Lauf",
+          "open": "Lauf öffnen",
+          "noGoal": "Kein Ziel erfasst"
         }
       },
       "triage": {
@@ -5098,6 +5120,27 @@
           "hint": "Gesamtes Ausgabenlimit pro Tag über alle Läufe dieses Agenten."
         }
       }
+    },
+    "circuit": {
+      "badge": "Schutzschalter ausgelöst",
+      "openedSince": "In {{org}} pausiert seit {{at}}.",
+      "opened": "In {{org}} pausiert.",
+      "reason": "Grund: {{reason}}",
+      "reset": "Zurücksetzen",
+      "dialog": {
+        "title": "Schutzschalter zurücksetzen?",
+        "message": "{{agent}} läuft in {{org}} wieder. Ist die Fehlerursache nicht behoben, pausiert er nach derselben Anzahl Fehler erneut.",
+        "reasonLabel": "Begründung (wird im Audit-Log gespeichert)",
+        "reasonPlaceholder": "Zum Beispiel: Das Modell-Gateway ist wieder erreichbar",
+        "confirm": "Schutzschalter zurücksetzen"
+      },
+      "toasts": {
+        "reset": "Schutzschalter zurückgesetzt. Der Agent kann wieder laufen.",
+        "resetFailed": "Der Schutzschalter konnte nicht zurückgesetzt werden."
+      },
+      "errors": {
+        "mfaRequired": "Zum Zurücksetzen ist eine mit Zwei-Faktor-Authentifizierung angemeldete Sitzung nötig. Melden Sie sich erneut mit Ihrem zweiten Faktor an."
+      }
     }
   },
   "apiKeyForm": {
@@ -5229,7 +5272,7 @@
     "deviceRevoked": "Gerät widerrufen",
     "deviceRenamed": "Gerät umbenannt",
     "approvalSecurity": "Zulassungssicherheit",
-    "theseDevicesCanConfirmHighRiskApprovalsPrivilegedAccessA": "Diese Geräte können risikoreiche Genehmigungen (privilegierter Zugang, KI-Aktionen) mit biometrischen Daten bestätigen. Ihr Telefon registriert sich automatisch, wenn Sie sich bei der mobilen Breeze-App anmelden. Sie können diesen Browser auch bei Windows Hello oder Touch ID registrieren. All dies ist optional – Genehmigungen funktionieren auch ohne.",
+    "theseDevicesCanConfirmHighRiskApprovalsPrivilegedAccessA": "Diese Geräte können risikoreiche Genehmigungen (privilegierter Zugang, KI-Aktionen) mit biometrischen Daten bestätigen. Ihr Telefon registriert sich automatisch, wenn Sie sich bei der mobilen Breeze-App anmelden. Sie können diesen Browser auch bei Windows Hello oder Touch ID registrieren. Für die Genehmigung einer Anfrage mit hohem oder kritischem Risiko ist eines dieser Geräte erforderlich, sofern die Genehmigungsrichtlinie Ihres Partners dies nicht deaktiviert. Andere Genehmigungen funktionieren auch ohne.",
     "loadingApproverDevices": "Genehmigergeräte werden geladen…",
     "tryAgain": "Versuchen Sie es erneut",
     "noApproverDevicesRegisteredYetSignInToTheBreezeMobileApp": "Es sind noch keine genehmigenden Geräte registriert. Melden Sie sich auf Ihrem Telefon bei der mobilen Breeze-App an und sie wird hier automatisch angezeigt, oder registrieren Sie diesen Browser unten, um die Genehmigung mit einer Biometrie zu erhalten.",
@@ -5266,14 +5309,19 @@
     "useYourPasskeyOrAuthenticatorCodeInstead": "Verwenden Sie stattdessen Ihren Passkey oder Authentifizierungscode – laden Sie die Seite neu, um Ihre Optionen zu aktualisieren.",
     "pendingActivatesOnFirstApproval": "Ausstehend – wird bei der ersten Genehmigung aktiviert",
     "sessionExpiredReloadAndTryAgain": "Sitzung abgelaufen – laden Sie die Seite neu und versuchen Sie es erneut.",
-    "registrationCancelled": "Die Registrierung wurde abgebrochen."
+    "registrationCancelled": "Die Registrierung wurde abgebrochen.",
+    "ssoVerificationExpired": "Die Bestätigung durch Ihren Identitätsanbieter ist abgelaufen oder wurde bereits verwendet. Bestätigen Sie erneut, um dieses Gerät zu registrieren.",
+    "signInOptionsChanged": "Ihre Anmeldeoptionen haben sich geändert. Laden Sie die Seite neu und versuchen Sie es erneut."
   },
   "stepUpPrompt": {
     "youWillConfirmWithYourPasskey": "Sie bestätigen bei der Registrierung mit Ihrem Passkey (Touch ID / Windows Hello).",
     "authenticatorCode": "Authentifizierungscode",
     "confirmYourPassword": "Bestätigen Sie Ihr Passwort",
     "switchToAuthenticatorCode": "Stattdessen Authentifizierungs-App verwenden",
-    "usePasskeyInstead": "Stattdessen Ihren Passkey verwenden"
+    "usePasskeyInstead": "Stattdessen Ihren Passkey verwenden",
+    "ssoVerifyFirst": "Dieses Konto meldet sich über Ihren Identitätsanbieter an und hat kein Passwort. Bestätigen Sie zuerst bei Ihrem Anbieter und registrieren Sie dann dieses Gerät.",
+    "ssoVerifyButton": "Mit Ihrem Identitätsanbieter bestätigen",
+    "ssoVerified": "Identität bestätigt. Registrieren Sie dieses Gerät innerhalb von 5 Minuten."
   },
   "cannedResponsesCard": {
     "cannedResponses": "Vorgefertigte Antworten",
@@ -5532,7 +5580,12 @@
     "networkError": "Netzwerkfehler",
     "networkErrorDuringRevoke": "Netzwerkfehler beim Widerrufen",
     "revoking": "Widerrufen…",
-    "revoke": "Widerrufen"
+    "revoke": "Widerrufen",
+    "toolListFull": "Werkzeugliste: Vollständig",
+    "toolListProgressive": "Werkzeugliste: Progressiv",
+    "toolListDefault": "Werkzeugliste: Standard der Bereitstellung",
+    "toolListMixed": "Werkzeugliste: je nach Verbindung unterschiedlich",
+    "toolListHint": "Das legt jeder Nutzer für seine eigene Verbindung unter Konto → Verbundene Apps fest."
   },
   "mFASettings": {
     "saveRecoveryCodesDescription": "Bewahren Sie diese Codes sicher auf. Jeder Code kann einmal verwendet werden. Die Codes können nicht erneut angezeigt werden.",
@@ -5880,7 +5933,8 @@
   "settingsSectionNav": {
     "settingsSection": "Abschnitt „Einstellungen“.",
     "settingsSections": "Abschnitte „Einstellungen“.",
-    "unsavedChanges": "{{label}} (nicht gespeicherte Änderungen)"
+    "unsavedChanges": "{{label}} (nicht gespeicherte Änderungen)",
+    "withStatus": "{{name}}, {{status}}"
   },
   "ssoProviderForm": {
     "providerNameIsRequired": "Der Name des Anbieters ist erforderlich",
@@ -8045,7 +8099,18 @@
     "saved": "Einstellungen zur Skripterstellung gespeichert.",
     "saveFailed": "Diese Einstellungen konnten nicht gespeichert werden.",
     "loading": "Wird geladen…",
-    "loadFailed": "Die Einstellungen zur Skripterstellung konnten nicht geladen werden."
+    "loadFailed": "Die Einstellungen zur Skripterstellung konnten nicht geladen werden.",
+    "mcpCeiling": {
+      "title": "Unbeaufsichtigte MCP-Skriptausführungen",
+      "description": "Das höchste geprüfte Risiko, bei dem ein in MCP_UNATTENDED_TIER3_PRINCIPALS aufgeführter MCP-Principal ein von der KI vorgeschlagenes Skript ohne menschliche Genehmigung ausführen darf, höchstens Mittel. Die Ausführung muss außerdem die Regeln der unbeaufsichtigten Skript-Lane für die Organisation des Geräts erfüllen: Opt-in, erlaubte Berührungsklassen, geschützte Ressourcen, Schutzschalter und Stundenlimit. Oberhalb der Obergrenze erfordert jede Ausführung eine Genehmigung.",
+      "label": "Ohne Genehmigung ausführen bis",
+      "options": {
+        "none": "Nie (immer Genehmigung erforderlich)",
+        "low": "Niedrig",
+        "medium": "Mittel"
+      },
+      "stepUpBody": "Das Anheben dieser Obergrenze erfordert eine erneute Sicherheitsprüfung. Bestätigen Sie und wählen Sie dann erneut Speichern."
+    }
   },
   "ticketingHubPage": {
     "heading": "Ticketing-Einstellungen",
@@ -8289,6 +8354,10 @@
     "heading": "Tarif & Funktionen",
     "description": "Was Ihr Tarif umfasst. Gesperrte Funktionen bleiben sichtbar, damit Sie sehen, was ein Upgrade hinzufügt.",
     "currentPlan": "Aktueller Tarif",
+    "changePlan": "Tarif ändern",
+    "enrollmentPaused": "Die Registrierung neuer Geräte ist pausiert: {{active}} von {{limit}} Geräten.",
+    "enrollmentPausedNoCounts": "Die Registrierung neuer Geräte ist pausiert, weil Ihr Konto sein Gerätelimit erreicht hat.",
+    "enrollmentPausedChangePlan": "Ändern Sie Ihren Tarif, um weitere hinzuzufügen.",
     "plans": {
       "free": "Kostenlos",
       "starter": "Starter",
@@ -8524,6 +8593,7 @@
     "pickUser": "Techniker auswählen",
     "pickPrompt": "Wählen Sie oben eine Option, um das Gedächtnis zu sehen.",
     "showContent": "Inhalt anzeigen",
+    "subjectFallback": "Dauerhafte Anweisung",
     "hideContent": "Inhalt ausblenden",
     "conversationUnavailable": "Diese Unterhaltung ist nicht mehr verfügbar.",
     "usersLoadFailed": "Techniker konnten nicht geladen werden."
@@ -8814,5 +8884,169 @@
     },
     "refreshFailed": "Die Zugriffsanfragen konnten nicht aktualisiert werden. Diese Liste ist möglicherweise veraltet.",
     "more": "Die ersten {{count}} Anfragen werden angezeigt. Entscheiden Sie über diese, um die übrigen zu sehen."
+  },
+  "portalDirectory": {
+    "title": "Deprovisionierung über das Verzeichnis",
+    "descriptionMicrosoft": "Wenn Ihr Kunde jemanden in Microsoft Entra deaktiviert oder löscht, wird die Microsoft-Anmeldung dieser Person hier ausgeschaltet. Nur vollständige Verzeichnisabfragen zählen.",
+    "descriptionGoogle": "Wenn Ihr Kunde jemanden in Google Workspace sperrt oder löscht, wird die Google-Anmeldung dieser Person hier ausgeschaltet. Nur vollständige Verzeichnisabfragen zählen.",
+    "descriptionBoth": "Wenn Ihr Kunde jemanden in Microsoft Entra oder Google Workspace deaktiviert, sperrt oder löscht, wird die Verzeichnisanmeldung dieser Person hier ausgeschaltet. Nur vollständige Verzeichnisabfragen zählen.",
+    "loading": "Deprovisionierung über das Verzeichnis wird geladen…",
+    "empty": "Das Verzeichnis meldet keine Personen.",
+    "mode": {
+      "report": "Nur Bericht: Bisher wird niemand automatisch deaktiviert. Die Liste unten zeigt, was passieren würde.",
+      "enforce": "Ein: Personen, die das Verzeichnis deaktiviert oder entfernt, verlieren ihre Verzeichnisanmeldung. Der erste Batch jedes Verzeichnisses wartet auf Ihre Entscheidung."
+    },
+    "sources": {
+      "entra": "Microsoft",
+      "google": "Google"
+    },
+    "source": {
+      "never": "Noch keine Verzeichnisabfrage.",
+      "lastRead": "Zuletzt abgefragt {{when}}",
+      "evaluated_one": "Vollständig abgefragt: {{count}} Person im Verzeichnis.",
+      "evaluated_other": "Vollständig abgefragt: {{count}} Personen im Verzeichnis.",
+      "suspectShrink": "Das Verzeichnis ist seit der letzten Abfrage stark geschrumpft, daher wurde nichts geändert. Zuerst muss eine zweite Abfrage es bestätigen.",
+      "nothingChanged": "Nichts geändert.",
+      "tenantLink": "Microsoft-Tenant verifizieren"
+    },
+    "runReasons": {
+      "tenant_not_proven": "Der Microsoft-Tenant dieser Organisation ist nicht verifiziert.",
+      "tenant_mismatch": "Die Verbindung zu Microsoft 365 liest einen anderen Tenant als den, der für diese Organisation verifiziert wurde.",
+      "connection_inactive": "Die Verzeichnisverbindung ist nicht aktiv.",
+      "org_inactive": "Diese Organisation oder ihr Partner ist nicht aktiv.",
+      "sync_incomplete": "Die letzte Verzeichnisabfrage war unvollständig, daher wurde nichts geändert.",
+      "directory_too_large": "Dieses Verzeichnis überschreitet das Synchronisierungslimit; die Deprovisionierung ist nicht verfügbar. Verwenden Sie stattdessen die SCIM-Bereitstellung, sobald sie verfügbar ist.",
+      "scope_missing": "Der domänenweiten Delegierung der Google-Verbindung fehlt der Scope admin.directory.user.",
+      "access_denied": "Google hat den Zugriff auf das Verzeichnis verweigert.",
+      "unavailable": "Das Verzeichnis war nicht erreichbar.",
+      "connection_invalid": "Die Zugangsdaten der Google-Verbindung konnten nicht verwendet werden.",
+      "admin_not_admin": "Das Administratorkonto der Google-Verbindung ist kein aktiver Administrator mehr.",
+      "mixed_customer": "Die Google-Liste enthielt Benutzer aus einem anderen Workspace.",
+      "malformed": "Das Verzeichnis hat Benutzer zurückgegeben, die nicht gelesen werden konnten.",
+      "unknown": "Die Abfrage wurde nicht verwendet."
+    },
+    "holdReasons": {
+      "first_enforcement": "erstmalig für dieses Verzeichnis",
+      "threshold": "mehr Personen als üblich"
+    },
+    "held": {
+      "summary_one": "{{source}}: {{count}} Person wartet auf Ihre Entscheidung.",
+      "summary_other": "{{source}}: {{count}} Personen warten auf Ihre Entscheidung.",
+      "because": "Zurückgehalten: {{reason}}.",
+      "apply": "Anwenden",
+      "dismiss": "Verwerfen"
+    },
+    "confirm": {
+      "applyTitle": "Diese Anmeldungen ausschalten?",
+      "applyMessage_one": "Dadurch wird die Verzeichnisanmeldung von {{count}} Person ausgeschaltet und ihr Konto deaktiviert, wenn sie keine andere Anmeldemöglichkeit hat. Zurückgehalten: {{reason}}. Sie können jede Person in der Benutzerliste wiederherstellen.",
+      "applyMessage_other": "Dadurch wird die Verzeichnisanmeldung von {{count}} Personen ausgeschaltet und jedes Konto deaktiviert, das keine andere Anmeldemöglichkeit hat. Zurückgehalten: {{reason}}. Sie können jede Person in der Benutzerliste wiederherstellen.",
+      "dismissTitle": "Diesen Batch verwerfen?",
+      "dismissMessage_one": "Niemand wird geändert. {{count}} Person bleibt ausgenommen, bis eine neuere Verzeichnisabfrage sie als aktiviert zeigt. Zurückgehalten: {{reason}}.",
+      "dismissMessage_other": "Niemand wird geändert. {{count}} Personen bleiben ausgenommen, bis eine neuere Verzeichnisabfrage sie als aktiviert zeigt. Zurückgehalten: {{reason}}."
+    },
+    "columns": {
+      "person": "Betroffene Person",
+      "provider": "Verzeichnis",
+      "reason": "Meldung des Verzeichnisses",
+      "effect": "Auswirkung"
+    },
+    "actionReasons": {
+      "account_disabled": "Im Verzeichnis deaktiviert",
+      "absent": "Aus dem Verzeichnis entfernt",
+      "suspended": "Im Verzeichnis gesperrt",
+      "archived": "Im Verzeichnis archiviert"
+    },
+    "effects": {
+      "identity_and_account": "Deaktiviert das Konto",
+      "identityEntra": "Schaltet nur die Microsoft-Anmeldung aus",
+      "identityGoogle": "Schaltet nur die Google-Anmeldung aus"
+    },
+    "tags": {
+      "keepsPassword": "Behält den Zugriff per Passwort",
+      "rearmed": "Von Ihrem Team wiederhergestellt oder verworfen; das Verzeichnis meldet diese Person weiterhin als deaktiviert"
+    },
+    "blockers": {
+      "entra_directory": "Microsoft-Verzeichnis",
+      "google_directory": "Google-Verzeichnis",
+      "scim": "SCIM-Bereitstellung",
+      "msp": "Ihr Team",
+      "unknown": "eine andere Quelle"
+    },
+    "users": {
+      "disabledEntra": "Microsoft-Anmeldung deaktiviert durch {{blockers}}",
+      "disabledGoogle": "Google-Anmeldung deaktiviert durch {{blockers}}",
+      "restore": "Wiederherstellen",
+      "remove": "Anmeldung entfernen",
+      "disabledBy": {
+        "msp": "Von Ihrem Team deaktiviert",
+        "directory": "Vom Verzeichnis deaktiviert",
+        "scim": "Von der SCIM-Bereitstellung deaktiviert"
+      }
+    },
+    "restore": {
+      "title": "Diese Anmeldemethode wiederherstellen?",
+      "message": "Schaltet die {{provider}}-Anmeldung für {{email}} wieder ein und hebt jede Sperre auf: {{blockers}}.",
+      "rearmNote": "Das Verzeichnis schaltet sie erst wieder aus, wenn eine neuere Verzeichnisabfrage diese Person als aktiviert zeigt.",
+      "reactivate": "Konto ebenfalls wieder aktivieren",
+      "confirmMsp": "Ihr Team hat dieses Konto deaktiviert. Ich möchte es wieder aktivieren."
+    },
+    "remove": {
+      "title": "Diese Anmeldemethode entfernen?",
+      "message": "Entfernt die deaktivierte {{provider}}-Anmeldung von {{email}}. Verwenden Sie dies, wenn die Person im Verzeichnis gelöscht und neu angelegt wurde. War es die einzige Anmeldemethode, reaktivieren Sie das Konto und senden Sie eine Einladung."
+    },
+    "toasts": {
+      "applying": "Der Batch wird angewendet. Änderungen erscheinen hier in Kürze.",
+      "dismissed": "Batch verworfen",
+      "restored": "Anmeldemethode wiederhergestellt",
+      "removed": "Anmeldemethode entfernt"
+    },
+    "errors": {
+      "load": "Die Deprovisionierung über das Verzeichnis konnte nicht geladen werden.",
+      "decide": "Ihre Entscheidung konnte nicht gespeichert werden.",
+      "stale": "Dieser Batch hat sich geändert, seit Sie ihn geöffnet haben. Prüfen Sie die aktualisierte Liste und versuchen Sie es erneut.",
+      "notHeld": "Dieser Batch wartet nicht mehr auf eine Entscheidung.",
+      "enforcementOff": "Die Deprovisionierung ist auf diesem Server im Modus „Nur Bericht“, daher gibt es nichts anzuwenden."
+    }
+  },
+  "portalScim": {
+    "title": "Microsoft-Entra-Bereitstellung (SCIM)",
+    "description": "Lassen Sie den Entra-Mandanten des Kunden Portalkonten für die Personen anlegen, die der App „Breeze Portal“ zugewiesen sind, und sie deaktivieren, wenn diese ausscheiden.",
+    "loading": "Bereitstellung wird geladen…",
+    "retry": "Erneut versuchen",
+    "refreshFailed": "Aktualisierung fehlgeschlagen. Die Anzeige ist möglicherweise nicht aktuell.",
+    "needsTenant": "Weisen Sie oben den Microsoft-Mandanten dieser Organisation nach, bevor Sie die Bereitstellung einrichten.",
+    "tenantUrl": "Mandanten-URL",
+    "noBaseUrl": "Die öffentliche Adresse der API ist nicht konfiguriert, daher kann die Mandanten-URL nicht angezeigt werden. Bitten Sie Ihren Administrator, PUBLIC_API_URL zu setzen.",
+    "counts": "{{provisioned}} bereitgestellt · {{deactivated}} vom Verzeichnis deaktiviert",
+    "secretOnce": "Kopieren Sie dieses Token jetzt und fügen Sie es in das Feld „Geheimes Token“ der Entra-App ein. Es wird nicht erneut angezeigt.",
+    "secretToken": "Geheimes Token",
+    "secretDone": "Ich habe es kopiert",
+    "lastUsed": "Zuletzt verwendet {{date}}",
+    "neverUsed": "Noch nicht verwendet",
+    "notWorking": "Funktioniert nicht: Der nachgewiesene Mandant dieser Organisation hat sich geändert",
+    "revoke": "Widerrufen",
+    "label": "Token-Name",
+    "create": "Bereitstellungs-Token erstellen",
+    "createSubmit": "Erstellen",
+    "cancel": "Abbrechen",
+    "copy": "Kopieren",
+    "copied": "Kopiert",
+    "copyFailed": "Kopieren in die Zwischenablage nicht möglich.",
+    "revokeConfirm": {
+      "title": "Dieses Bereitstellungs-Token widerrufen?",
+      "message": "Entra beendet die Bereitstellung mit „{{label}}“ sofort. Bereits bereitgestellte Personen behalten ihre Konten."
+    },
+    "toasts": {
+      "created": "Bereitstellungs-Token erstellt.",
+      "revoked": "Bereitstellungs-Token widerrufen."
+    },
+    "errors": {
+      "load": "Bereitstellung konnte nicht geladen werden.",
+      "create": "Bereitstellungs-Token konnte nicht erstellt werden.",
+      "revoke": "Bereitstellungs-Token konnte nicht widerrufen werden.",
+      "tenantNotProven": "Weisen Sie den Microsoft-Mandanten dieser Organisation nach, bevor Sie ein Bereitstellungs-Token erstellen.",
+      "limit": "Diese Organisation hat bereits zwei aktive Bereitstellungs-Token. Widerrufen Sie zuerst eines.",
+      "notFound": "Dieses Bereitstellungs-Token existiert nicht mehr."
+    }
   }
 }

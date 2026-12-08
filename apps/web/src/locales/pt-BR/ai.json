@@ -24,7 +24,9 @@
       "publicTo": "Resposta visível ao cliente para {{recipient}}",
       "publicNoRecipient": "Resposta visível ao cliente (enviada por e-mail ao solicitante)",
       "publicNoEmail": "Resposta visível ao cliente (não há e-mail do solicitante cadastrado, então nenhum e-mail é enviado)",
-      "internal": "Nota interna (não visível ao cliente)"
+      "internal": "Nota interna (não visível ao cliente)",
+      "editReplaces": "Substitui o texto de um comentário existente por:",
+      "deleteNotice": "Um comentário existente neste chamado será excluído."
     },
     "memory": {
       "heading": "O Wisp vai lembrar",
@@ -59,6 +61,8 @@
     "expired": "Esta solicitação expirou antes de ser decidida.",
     "notSoleApprover": "Agora é necessário outro aprovador — você não pode mais aprovar a sua própria solicitação.",
     "siteCeiling": "Esta aprovação concede autoridade em toda a organização. Seu acesso é limitado a sites específicos — outro aprovador precisa decidir esta solicitação.",
+    "mfaRequired": "Aprovar esta ação exige um segundo fator. Saia e entre novamente com o seu segundo fator, ou aprove na página Aprovações com um código do seu app autenticador.",
+    "codeRejected": "Esse código não foi aceito. Cada código funciona uma única vez; aguarde o próximo código do seu app autenticador e tente novamente.",
     "approverScopeRequired": "Esta aprovação afeta todas as organizações do parceiro, portanto exige um aprovador no nível do parceiro com acesso a todas as organizações.",
     "noApproverDevice": "Aprovar a sua própria solicitação requer Touch ID / Windows Hello.",
     "freshFactorRequired": "Esta verificação exige uma nova confirmação com passkey (Touch ID, Windows Hello ou chave de hardware) feita para esta aprovação. Tente novamente.",
@@ -85,6 +89,7 @@
   "aiChatMessages": {
     "title": "Breeze AI",
     "description": "Pergunte sobre seus dispositivos, alertas, métricas ou solucione problemas.",
+    "stopped": "Interrompido",
     "unknownTool": "Ferramenta desconhecida",
     "toolResult": "Resultado da ferramenta",
     "unattendedRelease": "Revisado pelo revisor de scripts de IA e liberado sem um cartão de aprovação.",
@@ -534,6 +539,8 @@
     "createTicket": "Criar chamado"
   },
   "scriptProposal": {
+    "unavailable": "Esta proposta não está mais disponível. Ela pode ter sido decidida, ter expirado ou pertencer a outra organização.",
+    "loadFailed": "Não foi possível carregar esta proposta. Tente novamente em instantes.",
     "title": "Script criado por IA",
     "goal": "Objetivo",
     "expectedEffect": "Efeito esperado",
@@ -620,7 +627,12 @@
       "waitingForApprover": "Aguardando um aprovador"
     },
     "continue": "Continuar",
-    "continueMessage": "Continuar a solução de problemas da execução {{runId}}."
+    "continueMessage": "Continuar a solução de problemas da execução {{runId}}.",
+    "chainStep": "Etapa {{step}} desta investigação",
+    "goal": "Objetivo: {{goal}}",
+    "findings": "Achados: {{count}}",
+    "findingsHigh": "({{count}} de gravidade alta)",
+    "files": "Arquivos:"
   },
   "aiModelPicker": {
     "chooseModel": "Escolher um modelo",
@@ -723,7 +735,14 @@
       "widening": "Você pode fazer mais do que esta permissão autoriza; renove-a para o Wisp acompanhar.",
       "refreshKeepsTerms": "Esta conversa mantém os termos anteriores da permissão. Inicie uma nova conversa para usar a permissão renovada.",
       "startNewConversation": "Iniciar uma nova conversa",
-      "dismissNote": "Dispensar"
+      "dismissNote": "Dispensar",
+      "menu": {
+        "label": "Mais ações",
+        "openHome": "Abrir a página inicial do Wisp",
+        "settings": "Orçamento e verificações…",
+        "refresh": "Renovar permissão…",
+        "revoke": "Desativar o Wisp…"
+      }
     },
     "settings": {
       "title": "Orçamento e verificação periódica",
@@ -800,7 +819,14 @@
       "raise": "Aumentar o orçamento de hoje",
       "atCeiling": "O orçamento de hoje está no limite do seu plano.",
       "seePlans": "Ver planos",
-      "label": "Gasto do Wisp hoje"
+      "label": "Gasto do Wisp hoje",
+      "allAiMonth": "Toda a IA este mês: {{amount}}",
+      "allAiMessages": "{{formatted}} mensagens",
+      "allAiMessages_one": "{{formatted}} mensagem",
+      "allAiMessages_other": "{{formatted}} mensagens"
+    },
+    "notice": {
+      "creditsExhausted": "Seus créditos de IA acabaram."
     },
     "pause": "Pausar o Wisp",
     "resume": "Retomar",
@@ -917,8 +943,9 @@
       "close": "Fechar"
     },
     "sidebar": {
-      "openHome": "Abrir no Wisp",
-      "meetWisp": "Conheça o Wisp"
+      "meetWisp": "Conheça o Wisp",
+      "handedOff": "Esta conversa está aberta na página.",
+      "handedOffAction": "Continuar na página"
     },
     "partnerSwitch": {
       "description": "Permita que os técnicos deleguem trabalho ao Wisp. Ao desativar, cada permissão em andamento é pausada na próxima verificação e novas são bloqueadas; nada é excluído, e ao reativar o que foi pausado é retomado.",
@@ -946,6 +973,12 @@
       "runNow": "Executar agora",
       "runNowMessage": "Pode seguir com a verificação agendada",
       "scheduledAt": "O Wisp vai verificar de novo às {{time}}",
+      "waitingFor": {
+        "deviceOnline": "Aguardando o dispositivo ficar online · desiste às {{time}}",
+        "scriptFinished": "Aguardando o script terminar · desiste às {{time}}",
+        "commandFinished": "Aguardando o comando terminar · desiste às {{time}}",
+        "runSettled": "Aguardando a execução terminar · desiste às {{time}}"
+      },
       "cancel": "Cancelar verificação agendada",
       "cancelled": "Verificação agendada cancelada",
       "cancelFailed": "Não foi possível cancelar a verificação agendada."
@@ -992,6 +1025,7 @@
         "queued": "Na fila",
         "running": "Em execução",
         "awaiting_approval": "Aguardando aprovação",
+        "no_approvals_pending": "Nenhuma aprovação pendente",
         "completed": "Concluído",
         "failed": "Falhou"
       }
@@ -1104,5 +1138,20 @@
       "partnerEnforced_one": "{{display}} conversa em suas organizações deve ser removida com este período; as mensagens dela serão removidas na próxima execução noturna.",
       "partnerEnforced_other": "{{display}} conversas em suas organizações devem ser removidas com este período; as mensagens delas serão removidas na próxima execução noturna."
     }
+  },
+  "aiErrorBanner": {
+    "timedOut": "Esta resposta excedeu o tempo limite",
+    "disconnected": "A conexão foi interrompida antes de a resposta terminar.",
+    "tryAgain": "Tentar novamente",
+    "conversationGone": "Esta conversa não está mais disponível. Inicie um novo chat para continuar."
+  },
+  "aiNotifications": {
+    "responseReady": "Resposta pronta",
+    "needsApproval": "Precisa da sua aprovação",
+    "needsInput": "Precisa da sua resposta",
+    "failed": "A resposta falhou",
+    "enable": "Avisar quando uma resposta estiver pronta",
+    "disable": "Desativar notificações do Breeze IA",
+    "blocked": "As notificações estão bloqueadas para este site. Permita-as nas configurações do navegador."
   }
 }

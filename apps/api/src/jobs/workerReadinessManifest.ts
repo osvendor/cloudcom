@@ -37,7 +37,9 @@ export type WorkerInitializerClassification =
         | 'topologyPresenceWorker'
         | 'incidentCorrelationWorker'
         | 'incidentTimelineEnricher'
-        | 'incidentSlaMonitor';
+        | 'incidentSlaMonitor'
+        // W10 (#11387): boot-time Redis cleanup of retired queues; no Worker.
+        | 'retiredQueueCleanup';
     };
 
 const consumers = (
@@ -190,6 +192,7 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   consumers('maintenanceRebootWorker'),
   consumers('oemUpdatesWorker'),
   consumers('backupWorker'),
+  consumers('backupSnapshotCleanupWorker'),
   consumers('backupSnapshotFileIndexWorker'),
   consumers('backupSnapshotAttestationWorker'),
   consumers('backupWriteSessionJanitor'),
@@ -227,8 +230,10 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   consumers('stripeSessionRevocationSweep'),
   consumers('quoteExpiryReaper'),
   consumers('agreementRequestExpiryReaper'),
-  // Portal registration W3: daily portal identity drift report (report only).
-  consumers('portalIdentityReconcile'),
+  // Portal registration W10: removes retired queues' repeat keys at boot (no consumer).
+  { kind: 'non_consumer', initializer: 'retiredQueueCleanup' },
+  // Portal registration W8: directory deprovisioning (apply-run, Google pass, recover).
+  consumers('portalDirectoryWorker'),
   // #9075 W4a: automatic agreement-request reminders.
   consumers('agreementRequestAutoReminder'),
   consumers('suppressionExpiryReaper'),
@@ -402,11 +407,16 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   // (the kill switch gates the public route, not the consumer), attached under
   // its registry name.
   consumers('portalSelfRegistrationWorker'),
+  // #11737 — plain Redis-required consumer, no feature flag.
+  consumers('observationRetention'),
   // #4342 W1. Plain Redis-required consumers, no feature flag.
   consumers('deviceCommandRetention'),
   consumers('filesystemSnapshotRetention'),
   consumers('networkMonitorResultRetention'),
   consumers('deviceSessionRetention'),
+  // Learned networks W01b (#12369). Plain Redis-required consumer: the ingest kill switch gates the heartbeat
+  // learner, not this worker (refresh and retention keep running so confirmations age out).
+  consumers('learnedNetworkMaintenance'),
 ] as const;
 
 export function consumersForInitializer(initializer: string): readonly string[] {

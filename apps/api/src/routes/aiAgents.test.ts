@@ -14,6 +14,7 @@ import {
   AI_AGENT_IMPACT_REBUILD_DAYS,
   AI_AGENT_IMPACT_REBUILD_MAX_ORGS,
   AI_AGENT_LIMIT_DEFAULTS,
+  AI_AGENT_RUN_CHAIN_MAX_STEPS,
   AI_AGENT_RUN_LEAK_TRIPWIRE_KEYS,
   AI_AGENT_RUN_SUMMARY_EXCERPT_MAX_CHARS,
   DEFAULT_IMPACT_WEIGHTS,
@@ -29,9 +30,13 @@ import { PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess
 // stand-in — proves the byOrg org listing's tenancy pin is the same
 // eq/inArray shape authMiddleware actually installs on `auth.orgCondition`.
 import { buildOrgAccessClosures } from '../middleware/auth';
+// Real schema column (no DB): the open-circuit test applies the passed org
+// condition to it to prove the route forwarded the caller's own pin.
+import { aiAgentCircuitState } from '../db/schema/aiAgentCircuitState';
 // Real (unmocked): access.ts is the single source of truth for who may mutate
 // an agent row, and POST /:id/enable calls it directly.
 import { AgentAccessDeniedError } from '../services/aiAgents/access';
+import { SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 import { AgentModelNotAllowedError } from '../services/aiAgents/agentModelErrors';
 // Resolves to the MOCKED class (vi.mock('../services/aiAgents/agentService')
 // below) — needed so a PATCH test can construct the exact instance
@@ -53,6 +58,7 @@ const {
   writeRouteAuditMock,
   getCircuitStateMock,
   resetCircuitMock,
+  listOpenCircuitsMock,
   recordVerdictFeedbackMock,
   loadImpactSummaryMock,
   enqueueImpactRollupForOrgsMock,
@@ -88,6 +94,9 @@ const {
   writeRouteAuditMock: vi.fn(),
   getCircuitStateMock: vi.fn(),
   resetCircuitMock: vi.fn(),
+  // #12347 — the list route's batched open-circuit read. Defaults to "none
+  // open" so every pre-existing GET / test keeps its old shape.
+  listOpenCircuitsMock: vi.fn(async (..._args: unknown[]) => new Map<string, unknown[]>()),
   // Carry-in B (PR-A review, feedback-route hardening) — `recordVerdictFeedback`
   // now returns a discriminated result, not a bare boolean; see
   // `RecordVerdictFeedbackResult` in services/aiAgents/alertVerdicts.ts.
@@ -273,6 +282,7 @@ vi.mock('../services/aiAgents/runService', () => ({
 vi.mock('../services/aiAgents/agentCircuit', () => ({
   getCircuitState: getCircuitStateMock,
   resetCircuit: resetCircuitMock,
+  listOpenCircuits: listOpenCircuitsMock,
 }));
 
 // Phase 2 wave P2-1 (alert verdicts), Task 8: `recordVerdictFeedback` has its
@@ -1433,6 +1443,27 @@ const runDetailResponseSchema = z.object({
         stdoutArtifactHandle: z.string().nullable(),
       }).strict()),
     }).strict().nullable(),
+    // Wisp analysis sessions W06 — lineage, goal, frozen scope and the chain.
+    // Always present; null/0 for every run that is not part of an analysis chain.
+    continuedFromRunId: z.string().nullable(),
+    chainRootRunId: z.string().nullable(),
+    chainDepth: z.number().int().min(0),
+    analysisGoal: z.string().nullable(),
+    analysisScope: z.object({
+      kind: z.enum(['devices', 'site', 'org']),
+      siteId: z.string().nullable(),
+      siteName: z.string().nullable(),
+      deviceCount: z.number(),
+    }).strict().nullable(),
+    chain: z.array(z.object({
+      id: z.string(),
+      step: z.number(),
+      continuedFromRunId: z.string().nullable(),
+      goal: z.string().nullable(),
+      status: z.string(),
+      costCents: z.number(),
+      queuedAt: z.string(),
+    }).strict()).nullable(),
   }).strict(),
 }).strict();
 
@@ -2446,6 +2477,8 @@ describe('GET /ai-agents/runs/:runId (execution-trace detail, #3828)', () => {
         }],
       },
     ]));
+    // W06 — the chain read (analysis only). This run is in no chain.
+    selectMock.mockReturnValueOnce(selectChain([]));
 
     const res = await buildApp().request(`/ai-agents/runs/${RUN_ID}`);
     expect(res.status).toBe(200);
@@ -2589,6 +2622,105 @@ describe('GET /ai-agents/runs/:runId (execution-trace detail, #3828)', () => {
     const parsed = runDetailResponseSchema.parse(body);
     expect(parsed.data.alertVerdict?.suggestedAction?.disposition).toBe('not_created');
     expect(parsed.data.alertVerdict?.suggestedAction?.reason).toBe('superseded_concurrently');
+  });
+});
+
+// Wisp analysis sessions W06 — the run page and the chat run card read the
+// chain and the frozen scope from this DTO.
+describe('GET /ai-agents/runs/:runId — analysis chain (W06)', () => {
+  const ROOT = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const chainRow = (o: Record<string, unknown>) => ({
+    id: ROOT, continuedFromRunId: null, chainDepth: 0,
+    status: 'completed', costCents: 30, computeCents: 5, goal: 'export inventory',
+    queuedAt: new Date('2026-11-13T10:00:00Z'), ...o,
+  });
+
+  function mockAnalysisReads(
+    run: Record<string, unknown>,
+    chainRows: unknown[],
+    onChainWhere?: (p: unknown) => void,
+    onChainLimit?: (n: number) => void,
+  ) {
+    selectMock.mockReturnValueOnce(selectChain([runRow({ profile: 'analysis', sessionId: null, intentIds: [], ...run })]));
+    selectMock.mockReturnValueOnce(selectChain([])); // intents
+    selectMock.mockReturnValueOnce(selectChain([])); // artifacts
+    selectMock.mockReturnValueOnce(selectChain([])); // workspace
+    selectMock.mockReturnValueOnce(selectChain(chainRows, onChainWhere, onChainLimit)); // chain
+  }
+
+  it('keys the chain read on the root for a continuation and pins it to the run org', async () => {
+    let where: unknown;
+    let limit: number | undefined;
+    mockAnalysisReads(
+      { continuedFromRunId: ROOT, chainRootRunId: ROOT, chainDepth: 1, triggerRef: { goal: 'count by OS' } },
+      [chainRow({}), chainRow({ id: RUN_ID, continuedFromRunId: ROOT, chainDepth: 1 })],
+      (p) => { where = p; },
+      (n) => { limit = n; },
+    );
+    const res = await buildApp().request(`/ai-agents/runs/${RUN_ID}`);
+    expect(res.status).toBe(200);
+    const body = runDetailResponseSchema.parse(await res.json());
+    expect(sqlParams(where)).toEqual(expect.arrayContaining([ORG_ID, ROOT]));
+    expect(sqlParams(where)).not.toContain(RUN_ID);
+    expect(limit).toBe(AI_AGENT_RUN_CHAIN_MAX_STEPS);
+    expect(body.data.chain!.map((s) => s.step)).toEqual([1, 2]);
+    expect(body.data.chain![0]!.costCents).toBe(35);
+    expect(body.data).toMatchObject({
+      chainDepth: 1, chainRootRunId: ROOT, continuedFromRunId: ROOT, analysisGoal: 'count by OS',
+    });
+  });
+
+  it('discovers the chain of a root run (no lineage of its own) by its own id', async () => {
+    let where: unknown;
+    mockAnalysisReads(
+      { chainRootRunId: null, chainDepth: 0 },
+      [chainRow({ id: RUN_ID }), chainRow({ id: ROOT, continuedFromRunId: RUN_ID, chainDepth: 1 })],
+      (p) => { where = p; },
+    );
+    const body = runDetailResponseSchema.parse(await (await buildApp().request(`/ai-agents/runs/${RUN_ID}`)).json());
+    expect(sqlParams(where)).toEqual(expect.arrayContaining([ORG_ID, RUN_ID]));
+    expect(body.data.chain).toHaveLength(2);
+    expect(body.data.chainDepth).toBe(0);
+  });
+
+  it('applies the caller site ceiling to the chain read', async () => {
+    let where: unknown;
+    mockAnalysisReads({}, [], (p) => { where = p; });
+    const res = await buildApp(false, { allowedSiteIds: [SITE_ID] }).request(`/ai-agents/runs/${RUN_ID}`);
+    expect(res.status).toBe(200);
+    expect(sqlParams(where)).toContain(SITE_ID);
+  });
+
+  it('returns a null chain for an unchained analysis run', async () => {
+    mockAnalysisReads({}, [chainRow({ id: RUN_ID })]);
+    const body = runDetailResponseSchema.parse(await (await buildApp().request(`/ai-agents/runs/${RUN_ID}`)).json());
+    expect(body.data.chain).toBeNull();
+  });
+
+  it('names the site for a site-scope run through an org-pinned sites read', async () => {
+    let siteWhere: unknown;
+    mockAnalysisReads({
+      stagedInputs: {
+        handles: [], deviceIds: ['d1'], region: 'us',
+        scope: { kind: 'site', siteId: SITE_ID, deviceCount: 1 },
+      },
+    }, []);
+    selectMock.mockReturnValueOnce(selectChain([{ name: 'Main office' }], (p) => { siteWhere = p; }));
+    const body = runDetailResponseSchema.parse(await (await buildApp().request(`/ai-agents/runs/${RUN_ID}`)).json());
+    expect(sqlParams(siteWhere)).toEqual(expect.arrayContaining([SITE_ID, ORG_ID]));
+    expect(body.data.analysisScope).toEqual({ kind: 'site', siteId: SITE_ID, siteName: 'Main office', deviceCount: 1 });
+  });
+
+  it('makes no site read for an org-scope run and reports the frozen device count', async () => {
+    mockAnalysisReads({
+      stagedInputs: {
+        handles: [], deviceIds: ['d1', 'd2'], region: 'us',
+        scope: { kind: 'org', siteId: null, deviceCount: 412 },
+      },
+    }, []);
+    const body = runDetailResponseSchema.parse(await (await buildApp().request(`/ai-agents/runs/${RUN_ID}`)).json());
+    expect(selectMock).toHaveBeenCalledTimes(5);
+    expect(body.data.analysisScope).toEqual({ kind: 'org', siteId: null, siteName: null, deviceCount: 412 });
   });
 });
 
@@ -3104,6 +3236,69 @@ describe('POST /ai-agents/:id/circuit/reset', () => {
     const res = await resetReq(buildApp(), { reason: 'no' });
     expect(res.status).toBe(400);
     expect(resetCircuitMock).not.toHaveBeenCalled();
+  });
+
+  // #12347 Strix round 2. A circuit is keyed (org, agent) and an open one
+  // stops that agent on EVERY site in the org, so clearing it is an org-wide
+  // governance write: a caller carrying a site or exact-device ceiling is
+  // refused exactly as `assertAgentWriteAllowed` refuses every other agent
+  // write (403 + the shared ceiling message), before any state changes.
+  it.each([
+    ['a site-restricted caller', { allowedSiteIds: [SITE_ID] }],
+    ['a caller restricted to zero sites', { allowedSiteIds: [] }],
+    ['an exact-device-restricted caller', { allowedDeviceIds: [DEVICE_ID] }],
+  ])('refuses %s (403) without resetting or auditing', async (_label, overrides) => {
+    const res = await resetReq(buildApp(false, overrides));
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: SITE_CEILING_WRITE_DENIED_MESSAGE });
+    expect(resetCircuitMock).not.toHaveBeenCalled();
+    expect(writeRouteAuditMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses an automation principal (an agent cannot re-arm itself)', async () => {
+    const res = await resetReq(buildApp(false, { principal: { kind: 'ai_agent', id: AGENT_ID } }));
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'AI agents cannot manage agents' });
+    expect(resetCircuitMock).not.toHaveBeenCalled();
+    expect(writeRouteAuditMock).not.toHaveBeenCalled();
+  });
+
+  // The "All organizations" path: a partner-scope caller resets the circuit's
+  // own org. The org-owner shape (`partnerId: null`) is what keeps this a
+  // plain org write — no partner-wide right, no one-owner refusal.
+  it('lets a partner-scope caller reset the circuit of an org it reaches', async () => {
+    const res = await resetReq(
+      buildApp(false, {
+        scope: 'partner',
+        partnerId: PARTNER_ID,
+        orgId: null,
+        accessibleOrgIds: [ORG_ID],
+        canAccessOrg: (orgId: string) => orgId === ORG_ID,
+      }),
+      { orgId: ORG_ID, reason: 'gateway is back' },
+    );
+
+    expect(res.status).toBe(200);
+    expect(resetCircuitMock).toHaveBeenCalledWith(ORG_ID, AGENT_ID, USER_ID);
+    expect(writeRouteAuditMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ orgId: ORG_ID, action: 'ai_agent.circuit_reset' }),
+    );
+  });
+
+  // The write is authorized against the CIRCUIT's owner (the org), not the
+  // agent row's: an unrestricted org admin may still reset their own org's
+  // circuit on a partner-wide baseline agent without partner-wide rights —
+  // the same org-owner shape scheduleService uses for an org override.
+  it('lets an unrestricted org caller reset its org circuit on a partner-wide agent', async () => {
+    getAgentMock.mockResolvedValue(agent({ orgId: null, partnerId: PARTNER_ID }));
+
+    const res = await resetReq(buildApp());
+
+    expect(res.status).toBe(200);
+    expect(resetCircuitMock).toHaveBeenCalledWith(ORG_ID, AGENT_ID, USER_ID);
   });
 
   it('resets the circuit and audits the human actor + reason', async () => {
@@ -4580,6 +4775,38 @@ describe('GET /ai-agents', () => {
 
     expect(res.status).toBe(200);
     expect(sqlParams(where)).toContain(ORG_ID);
+  });
+
+  // #12347 — nothing on the page said an agent's circuit was open, so a
+  // tripped agent sat skipping every run for weeks. One batched read for the
+  // whole page, pinned to the caller's org condition.
+  it('reports each agent\'s open circuits from ONE batched read pinned to the caller orgs', async () => {
+    const circuit = {
+      orgId: ORG_ID, orgName: 'Org A', openedAt: '2026-11-17T07:03:02.000Z',
+      openedReason: '3 consecutive terminal failures (threshold 3); last failure: llm_unavailable',
+      consecutiveFailures: 3,
+    };
+    listOpenCircuitsMock.mockResolvedValueOnce(new Map([[AGENT_ID, [circuit]]]));
+    const { orgCondition } = buildOrgAccessClosures([ORG_ID]);
+
+    const res = await buildApp(false, { orgCondition }).request('/ai-agents');
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data[0].openCircuits).toEqual([circuit]);
+    expect(listOpenCircuitsMock).toHaveBeenCalledTimes(1);
+    const [passedCondition, passedIds] = listOpenCircuitsMock.mock.calls[0]! as [
+      (column: unknown) => unknown, string[],
+    ];
+    expect(passedIds).toEqual([AGENT_ID]);
+    // The caller's own org condition, not a widened one: applied to a column
+    // it yields the same predicate the auth context would.
+    expect(sqlParams(passedCondition(aiAgentCircuitState.orgId))).toContain(ORG_ID);
+  });
+
+  it('reports an empty openCircuits array — never omits it — when nothing is open', async () => {
+    const body = await (await buildApp().request('/ai-agents')).json();
+    expect(body.data[0].openCircuits).toEqual([]);
   });
 
   it('forwards includeDisabled to the service', async () => {

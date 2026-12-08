@@ -94,6 +94,9 @@ export type StepUpOperation =
   // out to every org under the partner that has opted in, so it gets the
   // same fresh-MFA-plus-resource-binding treatment as the org-scope grant.
   | 'ai_partner_script_ceiling_grant'
+  // Raising the partner's MCP unattended proposal ceiling lets designated MCP
+  // principals run reviewed AI scripts up to that risk with no human approval.
+  | 'ai_partner_mcp_proposal_ceiling'
   // #5601: a "recent ceremony" credential for consecutive approval decides.
   // THE ONLY MULTI-USE OPERATION IN THIS MODULE — redeemed with the
   // non-consuming `readStepUpGrant`/`validateStepUpGrant` (GET), never
@@ -160,7 +163,26 @@ export type StepUpOperation =
   // server-computed ceiling hash the user was shown (GET /wisp/grants/preview),
   // so a grant can never be spent on a different scope or a wider ceiling.
   // TTL 600 s (OPERATION_TTL_SECONDS below).
-  | 'wisp_grant';
+  | 'wisp_grant'
+  // Reinstall reattach (#8318 spec §8): reattaching a reinstalled machine to
+  // an existing device record retires the source row and hands the target's
+  // identity, history and configuration to the new install. Bound by
+  // resourceDigest to { sourceDeviceId, targetDeviceId, targetVersion,
+  // evidenceLevel, restoreDecommissioned }: the exact pair and, through the
+  // opaque targetVersion (an HMAC over the target's agent_id and install
+  // incarnation, services/deviceReattach/targetVersion.ts), the exact install
+  // of the target the technician was shown, so a grant
+  // can never be spent on another pair, on a target that re-enrolled since, or
+  // to restore a removed record nobody agreed to restore. Consumed inside the
+  // intent's creating transaction, after every refusal
+  // (services/deviceReattach/requestIntent.ts), so a refusal never burns it.
+  | 'device_reattach'
+  // Accepting a held TPM key change as a device's new baseline (#8318 wave
+  // T2): the key a reattach compares against. Bound by resourceDigest to
+  // { deviceId, baselineVersion }, the opaque version of the exact baseline
+  // and held key the operator reviewed (services/tpmBaseline), so a grant can
+  // never accept a different key. Consumed after every refusal.
+  | 'device_tpm_baseline_accept';
 
 export interface StepUpGrant {
   id: string;
@@ -308,6 +330,50 @@ export function forceRebootResourceDigest(input: { deviceId: string }): `sha256:
   return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
 }
 
+export interface DeviceReattachResource {
+  sourceDeviceId: string;
+  targetDeviceId: string;
+  /** The opaque version of the target's install (services/deviceReattach/targetVersion.ts); hashed as given. */
+  targetVersion: string;
+  evidenceLevel: 'hint' | 'tpm_continuity';
+  restoreDecommissioned: boolean;
+}
+
+export interface DeviceTpmBaselineAcceptResource {
+  deviceId: string;
+  /** The opaque version of the baseline and the held key (services/tpmBaseline); hashed as given. */
+  baselineVersion: string;
+}
+
+/** Canonical digest for a `device_tpm_baseline_accept` grant (#8318 wave T2). */
+export function deviceTpmBaselineAcceptResourceDigest(input: DeviceTpmBaselineAcceptResource): `sha256:${string}` {
+  const canonical = JSON.stringify({
+    kind: 'device_tpm_baseline_accept',
+    deviceId: canonicalId(input.deviceId),
+    baselineVersion: input.baselineVersion,
+  });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
+/**
+ * Canonical digest for a `device_reattach` grant (#8318 spec §8). The two
+ * device ids are uuid-typed at their source and folded (#10119); the target
+ * version is an opaque MAC and hashed exactly as given. Keys in fixed order,
+ * the boolean normalised, so the mint and the route
+ * hash byte-identical input for the same intent.
+ */
+export function deviceReattachResourceDigest(input: DeviceReattachResource): `sha256:${string}` {
+  const canonical = JSON.stringify({
+    kind: 'device_reattach',
+    sourceDeviceId: canonicalId(input.sourceDeviceId),
+    targetDeviceId: canonicalId(input.targetDeviceId),
+    targetVersion: input.targetVersion,
+    evidenceLevel: input.evidenceLevel,
+    restoreDecommissioned: input.restoreDecommissioned === true,
+  });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
 /**
  * Canonical digest for a device move-org grant (spec 2026-09-18 D2).
  *
@@ -443,6 +509,21 @@ export function partnerScriptCeilingResourceDigest(input: {
     partnerId: canonicalId(input.partnerId),
     unattendedAllowed: input.unattendedAllowed,
     widening: canonicalWidening(input.widening),
+  });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
+/**
+ * Binds an `ai_partner_mcp_proposal_ceiling` grant to one partner and the exact
+ * ceiling being saved.
+ */
+export function partnerMcpProposalCeilingResourceDigest(input: {
+  partnerId: string;
+  mcpUnattendedProposalMaxRisk: string;
+}): `sha256:${string}` {
+  const canonical = JSON.stringify({
+    partnerId: canonicalId(input.partnerId),
+    mcpUnattendedProposalMaxRisk: input.mcpUnattendedProposalMaxRisk,
   });
   return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
 }

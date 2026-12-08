@@ -21,7 +21,7 @@ import { buildHelperSystemPrompt } from '../../helperAiAgent';
 import { getHelperAllowedTools } from '../../helperToolFilter';
 import { buildAgentRunSystemPrompt } from '../../aiAgents/runnerPrompt';
 import { HELPER_CAPTURE_FIXTURE, AGENT_CAPTURE_FIXTURE } from './promptFixtures';
-import { SDK_CHILD_HOST_CONTEXT_GUARDS } from '../sdkChildEnvGuards';
+import { SDK_CHILD_HOST_CONTEXT_GUARDS, SDK_PERMISSION_MODE } from '../sdkChildEnvGuards';
 
 /** An async generator standing in for the SDK's `query()` return value. */
 async function* messages(items: unknown[]): AsyncGenerator<unknown> {
@@ -170,10 +170,13 @@ describe('runSurfaceCapture', () => {
         resume: 'prior-session',
         systemPrompt: composeStaticSystemPrompt(listChatSurfaceToolNames()),
         settingSources: [],
+        // #11817: the production mode; ToolSearch runs under it without an allow entry.
+        permissionMode: SDK_PERMISSION_MODE,
         thinking: { type: 'disabled' },
         persistSession: true,
       }),
     });
+    expect(queryMock.mock.lastCall![0].options.allowedTools).not.toContain('ToolSearch');
   });
 
   it('sends adaptive thinking + effort medium for a current model, never disabled (#7587)', async () => {
@@ -330,5 +333,30 @@ describe('exposure-aware capture: --profile (#11395)', () => {
     const result = await runSurfaceCapture(baseOpts);
     expect(result.profile).toBeUndefined();
     expect(result.registeredToolNames.length).toBeGreaterThan(100);
+  });
+});
+
+describe('runSurfaceCapture onRawMessage', () => {
+  it('is called once per SDK message, in order, beside the observer', async () => {
+    const stream = [
+      { type: 'assistant', message: { id: 'm1', content: [{ type: 'text', text: 'hi' }] } },
+      { type: 'user', message: { content: [] } },
+      { type: 'result', subtype: 'success', num_turns: 1 },
+    ];
+    queryMock.mockReturnValueOnce(messages(stream));
+    const seen: unknown[] = [];
+    const result = await runSurfaceCapture({ ...baseOpts, onRawMessage: (m) => seen.push(m) });
+    expect(seen).toEqual(stream);
+    expect(result.observation.result).not.toBeNull();
+  });
+});
+
+describe('runSurfaceCapture toolExamples', () => {
+  it('threads toolExamples into the server options without changing registered tools', async () => {
+    queryMock.mockReturnValueOnce(messages([]));
+    const off = await runSurfaceCapture({ ...baseOpts, toolExamples: 'off' });
+    queryMock.mockReturnValueOnce(messages([]));
+    const auto = await runSurfaceCapture({ ...baseOpts, toolExamples: 'auto' });
+    expect(off.registeredToolNames).toEqual(auto.registeredToolNames);
   });
 });

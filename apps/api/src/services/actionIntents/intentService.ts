@@ -1,6 +1,8 @@
 import { flowBuiltinTierFor, isFlowBuiltin, isTenantToolName, remediationTriggerSchema, type RemediationTrigger, AI_APPROVAL_TIMEOUT_MAX_MINUTES, AI_APPROVAL_TIMEOUT_MIN_MINUTES } from '@breeze/shared';
-import { buildActionLabel, describePax8Action, describePax8Submit, hasDeviceIdStub } from './actionLabel';
+import { buildActionLabel, describePax8Action, describePax8Submit, hasDeviceIdStub, hasPatchInstallHeadline, hasTicketIdStub, humanizeToolAction } from './actionLabel';
 import { argumentDeviceId, resolveApprovalDeviceName } from './approvalDeviceName';
+import { argumentTicketId, resolveApprovalTicketNumber } from './approvalTicketNumber';
+import { resolveApprovalPatchNames } from './approvalPatchNames';
 import { randomUUID, createHash } from 'crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { isMcpOriginIntent } from '../mcpIntentEligibility';
@@ -35,6 +37,8 @@ import { tickets } from '../../db/schema/portal';
 import { type AuthContext, dbAccessContextFromAuth } from '../../middleware/auth';
 import { isAutomationPrincipal } from '../../middleware/principalKind';
 import { aiTools, resolveWritableToolOrgId } from '../aiTools';
+import { TICKET_REQUESTER_FIELD_KEYS, TOOL_ACTION_INPUT_KEYS, resolveActionForTool } from '../aiToolActionKey';
+import { manageTicketsFieldsSchema } from '../aiToolSchemasTicketFields';
 import {
   checkAgentGuardrails,
   checkGuardrails,
@@ -211,6 +215,13 @@ export interface CreateActionIntentInput {
   input: Record<string, unknown>;
   /** Audit justification (an agent's sweep summary, a ticket-triage rationale). */
   reason?: string;
+  /**
+   * #12418 W02 — a sentence added to the end of the impact summary, which is
+   * what the approver READS (`approval_requests.risk_summary`). TRUSTED,
+   * INTERNAL-ONLY: the flow runner builds it; refused from any other principal
+   * (`flow_source_mismatch`). Display text: feeds no digest.
+   */
+  approverNote?: string;
   /**
    * Human headline for the approver — "Restart service "Spooler" on KIT".
    * Distinct from `reason`: callers that pass a justification as `reason`
@@ -574,6 +585,98 @@ function nonEmptyString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
+/** What a builder needs that the call's arguments do not carry. */
+export interface ImpactSummaryContext {
+  /** The intent comes from an AI agent run, so its release executes as the agent principal. */
+  agentRun?: boolean;
+}
+
+type ImpactSummaryBuilder = (input: Record<string, unknown>, ctx: ImpactSummaryContext) => string | null;
+
+/**
+ * The keys of `manage_tickets` `fields`, from the schema the tool validates
+ * with: the only keys the impact line names. Field keys are caller input, so
+ * a key outside the schema (`butNothingIsEmailed`) is counted, never put into
+ * words.
+ */
+const TICKET_FIELD_KEYS: ReadonlySet<string> = new Set(Object.keys(manageTicketsFieldsSchema.shape));
+
+// Caller-supplied values echoed into the line must not be able to carry a
+// sentence of their own ("…". Nothing is emailed. "…"): a name has no quotes
+// or sentence punctuation, an email address has the address shape. A value
+// of any other shape is left out; the approver still sees it in the arguments.
+const ECHOABLE_NAME = /^[\p{L}\p{N}][\p{L}\p{N} '\-&]{0,59}$/u;
+const ECHOABLE_EMAIL = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}$/;
+
+function echoable(value: unknown, shape: RegExp): string | null {
+  const text = nonEmptyString(value);
+  return text && shape.test(text) ? text : null;
+}
+
+/** `categoryId` → `category`, `ticketType` → `ticket type`. Display only. */
+function fieldWords(key: string): string {
+  return key.replace(/Id$/, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+}
+
+function joinWords(words: string[]): string {
+  if (words.length <= 1) return words[0] ?? '';
+  return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+}
+
+/** "the ticket's priority and 1 other field", or "2 ticket fields" when none can be named. */
+function describeFieldList(keys: string[]): string {
+  const named = keys.filter((k) => TICKET_FIELD_KEYS.has(k)).slice(0, 6).map(fieldWords);
+  const rest = keys.length - named.length;
+  const plural = rest === 1 ? '' : 's';
+  if (named.length === 0) return `${rest} ticket field${plural}`;
+  return `the ticket's ${joinWords(rest > 0 ? [...named, `${rest} other field${plural}`] : named)}`;
+}
+
+/**
+ * manage_tickets update_fields. A requester edit is what makes the call
+ * Tier 3 (isInputAwareTier3 reads the same TICKET_REQUESTER_FIELD_KEYS), so it
+ * leads the line; other fields are named after it.
+ */
+function describeTicketFieldUpdate(fieldsValue: unknown): string | null {
+  if (!fieldsValue || typeof fieldsValue !== 'object' || Array.isArray(fieldsValue)) return null;
+  const fields = fieldsValue as Record<string, unknown>;
+  const keys = Object.keys(fields);
+  const requesterKeys: readonly string[] = TICKET_REQUESTER_FIELD_KEYS;
+  const others = keys.filter((k) => !requesterKeys.includes(k));
+  if (!keys.some((k) => requesterKeys.includes(k))) {
+    return others.length > 0 ? `Updates ${describeFieldList(others)}.` : null;
+  }
+  const hasEmail = Object.hasOwn(fields, 'submitterEmail');
+  const hasLogin = Object.hasOwn(fields, 'submittedBy');
+  const parts: string[] = [];
+  if (hasEmail) {
+    const email = echoable(fields.submitterEmail, ECHOABLE_EMAIL);
+    parts.push(fields.submitterEmail === null ? 'email cleared' : email ? `email ${email}` : 'email');
+  }
+  if (Object.hasOwn(fields, 'submitterName')) {
+    const name = echoable(fields.submitterName, ECHOABLE_NAME);
+    parts.push(name ? `name "${name}"` : 'name');
+  }
+  if (hasLogin) parts.push(fields.submittedBy === null ? 'portal login unlinked' : 'portal user');
+  // updateTicketFields (ticketService.ts): an explicit submitterEmail wins,
+  // null included, and the notify worker sends no requester email without
+  // one. A portal user backfills the address only when the call leaves it
+  // out. submittedBy: null drops the login and the contact link derived from
+  // it, and keeps the address. A name-only edit changes no address.
+  const sentences: string[] = [];
+  if (hasEmail && fields.submitterEmail === null) {
+    sentences.push('With no requester email address, no requester email is sent for this ticket.');
+  } else if (hasEmail || (hasLogin && fields.submittedBy !== null)) {
+    sentences.push('Later public replies and the resolved email go to the updated requester.');
+  }
+  if (hasLogin && fields.submittedBy === null) {
+    sentences.push("If the ticket had a portal login, it no longer shows in that login's customer portal.");
+    if (!hasEmail) sentences.push('The requester email address does not change, so requester email still goes to it.');
+  }
+  const head = [`Changes the ticket's requester (${parts.join(', ')}).`, ...sentences].join(' ');
+  return others.length > 0 ? `${head} Also updates ${describeFieldList(others)}.` : head;
+}
+
 /**
  * #5106: the approval "High impact" box used to always show the tool's
  * catalog description ("List, start, stop, or restart system services on a
@@ -583,7 +686,7 @@ function nonEmptyString(value: unknown): string | null {
  * arguments don't give enough to say something specific) keeps the catalog
  * fallback below.
  */
-const IMPACT_SUMMARY_BUILDERS: Record<string, (input: Record<string, unknown>) => string | null> = {
+const IMPACT_SUMMARY_BUILDERS: Record<string, ImpactSummaryBuilder> = {
   // Topology M4 Task 4: the materialized proposal names its pinned origin,
   // context, family and expiry; nothing on the device changes.
   diagnose_connectivity: (input) => {
@@ -610,9 +713,14 @@ const IMPACT_SUMMARY_BUILDERS: Record<string, (input: Record<string, unknown>) =
   },
   run_script: (input) => {
     const deviceIds = Array.isArray(input.deviceIds) ? input.deviceIds : null;
-    if (!deviceIds || deviceIds.length === 0) return null;
-    const count = deviceIds.length;
-    return `Running a script on ${count} device${count === 1 ? '' : 's'}.`;
+    if (deviceIds && deviceIds.length > 0) {
+      const count = deviceIds.length;
+      return `Running a script on ${count} device${count === 1 ? '' : 's'}.`;
+    }
+    // #12774: the catalog text names scriptId/proposalId/propose_script, so a
+    // call without deviceIds says what it targets in words instead.
+    if (nonEmptyString(input.groupId)) return 'Running a script on the devices in one device group.';
+    return 'Running a script on the selected devices.';
   },
   manage_processes: (input) => {
     if (nonEmptyString(input.action) !== 'kill') return null;
@@ -637,6 +745,107 @@ const IMPACT_SUMMARY_BUILDERS: Record<string, (input: Record<string, unknown>) =
   restore_snapshot: () =>
     'Restores data from a backup snapshot. Files at the restore target can be overwritten.',
   trigger_backup: () => 'Starts a backup job now. It uses device and storage resources while it runs.',
+  // The catalog fallback for this tool is its model-facing description
+  // ("CVEs: get_vulnerability_report."), which says nothing about the call.
+  manage_patches: (input) => {
+    const count = (value: unknown, singular: string, pluralForm: string): string | null =>
+      Array.isArray(value) && value.length > 0 ? `${value.length} ${value.length === 1 ? singular : pluralForm}` : null;
+    const patchCount = count(input.patchIds, 'patch', 'patches');
+    const deviceCount = count(input.deviceIds, 'device', 'devices');
+    const oneDevice = Array.isArray(input.deviceIds) && input.deviceIds.length === 1;
+    const partnerWide = 'for every organization under the partner';
+    const scope = nonEmptyString(input.ringId) ? 'in one update ring' : partnerWide;
+    switch (nonEmptyString(input.action)) {
+      case 'install':
+        return patchCount && deviceCount
+          ? `Installs ${patchCount} on ${deviceCount}. ${oneDevice ? 'The device' : 'Devices'} may restart to finish installing.`
+          : 'Installs the selected patches on the selected devices. Devices may restart to finish installing.';
+      case 'scan':
+        return `Scans ${deviceCount ?? 'the selected devices'} for missing patches. Nothing is installed.`;
+      // The handler queues rollback_patches on every listed device that has
+      // the patch installed (#12492); the agent runs it through the install
+      // path, which may restart the device.
+      case 'rollback':
+        return `Uninstalls the patch from ${deviceCount ?? 'the selected devices'}. Devices that do not have it installed are skipped. ${oneDevice ? 'The device' : 'Devices'} may restart to finish uninstalling.`;
+      // Approval status is partner-wide unless `ringId` names one update ring:
+      // the handler upserts patch_approvals with that ring, or null
+      // (aiToolsFleet.ts). bulk_approve always writes null; decline with
+      // allRings clears the partner-wide row and every ring's.
+      case 'approve':
+        return `Approves the patch ${scope}. Nothing installs now; patch runs can install it later.`;
+      case 'bulk_approve':
+        return `Approves ${patchCount ?? 'the selected patches'} ${partnerWide}. Nothing installs now; patch runs can install them later.`;
+      case 'decline':
+        return `Declines the patch ${input.allRings === true ? `${partnerWide} and in every update ring` : scope}. Nothing is installed or removed now.`;
+      case 'defer':
+        return `Defers the patch ${scope}. Nothing installs now.`;
+      default:
+        return null;
+    }
+  },
+  // #12774: the catalog fallback for this tool is its budget-compressed
+  // action list. Covers every action that can need approval: the static
+  // Tier-3 four (edit_comment, delete_comment, move_org, merge) and both arms
+  // of the input-aware three (comment, update_status, update_fields), so the
+  // line stays true whichever tier the call resolved to.
+  manage_tickets: (input, ctx) => {
+    switch (nonEmptyString(input.action)) {
+      // editTicketComment / deleteTicketComment emit no ticket event (a
+      // ticket.commented event would mail the requester) and audit the
+      // previous text. A deleted comment is soft-deleted and drops out of the
+      // staff and portal reads.
+      case 'edit_comment':
+        return 'Replaces the text of an existing comment on the ticket. If the comment is public, the requester sees the new text. No email is sent; the old text is kept in the audit log.';
+      case 'delete_comment':
+        return 'Deletes a comment from the ticket, so staff and, for a public comment, the requester no longer see it. No email is sent; its text is kept in the audit log.';
+      // moveTicketOrg: same partner only; re-stamps the ticket's child rows,
+      // carries every ticket merged into it (carryMergedTombstonesInTx),
+      // clears device_id and requester_contact_id but keeps submitter_name /
+      // submitter_email (which the notify worker mails), deletes every
+      // ticket_links row touching it, and revalidateTicketAssignee clears an
+      // assignee who is not eligible in the target org.
+      case 'move_org':
+        return "Moves the ticket, with its time entries, parts, attachments and any tickets merged into it, to another organization of the same partner. Its device and its link to the requester's contact record are cleared, but the requester name and email address stay, so the requester is still emailed about public replies. Its links to other tickets are removed, and it is unassigned if its assignee cannot work in that organization.";
+      // mergeTickets (#8972): no undo (D4); the source is closed as a
+      // tombstone; notifyRequester defaults to "the requesters differ" (D6).
+      // Moved comments keep isPublic, so the survivor's requester reads the
+      // merged ticket's public replies, and portalTicketReadAccess
+      // (routes/portal/ticketReadAccess.ts) grants the merged ticket's
+      // requester the survivor.
+      case 'merge': {
+        const notify = input.notifyRequester === true
+          ? 'The requester of the ticket being merged is emailed.'
+          : input.notifyRequester === false
+            ? 'No email is sent to its requester.'
+            : 'Its requester is emailed if the two tickets have different requesters.';
+        return `Merges the ticket into the other ticket and closes it; its comments, time entries and attachments move to that ticket. This cannot be undone. If the two tickets have different requesters, each can then read the other ticket's public replies in the customer portal. ${notify}`;
+      }
+      // Same expression the handler writes (isPublic === true). An agent run's
+      // release goes through addAiTriageNote, which is always internal. The
+      // requester email is a notice (the reply text only with the partner's
+      // fullMessageReply), and none goes out without a submitterEmail.
+      case 'comment':
+        return input.isPublic === true && !ctx.agentRun
+          ? "Posts a public reply on the ticket. The requester can see it and, if the ticket has a requester email, is emailed the reply or a notice of it, depending on the partner's settings."
+          : 'Adds an internal note to the ticket. The requester does not see it.';
+      // ticketNotifyWorker emails the requester on a change to resolved; a
+      // custom statusName maps to a core status only in the database.
+      case 'update_status': {
+        const status = nonEmptyString(input.status);
+        if (status === 'resolved') return 'Resolves the ticket and emails the requester, including the resolution note if one is given.';
+        if (nonEmptyString(input.statusName)) {
+          const statusName = echoable(input.statusName, ECHOABLE_NAME);
+          return `Sets the ticket to ${statusName ? `the custom status "${statusName}"` : 'a custom status'}. If that status counts as resolved, the requester is emailed.`;
+        }
+        if (status && /^[a-z_]{1,32}$/.test(status)) return `Changes the ticket status to ${status.replace(/_/g, ' ')}.`;
+        return null;
+      }
+      case 'update_fields':
+        return describeTicketFieldUpdate(input.fields);
+      default:
+        return null;
+    }
+  },
   manage_invoices: (input) => {
     switch (nonEmptyString(input.action)) {
       case 'issue': return 'Issues the invoice to the customer.';
@@ -729,18 +938,63 @@ const IMPACT_SUMMARY_BUILDERS: Record<string, (input: Record<string, unknown>) =
   },
 };
 
+/** An action value safe to echo: caller input, so anything else is left out. */
+const ECHOABLE_ACTION = /^[a-z][a-z0-9_]{0,63}$/;
+
+/**
+ * #12774: the line shown when no impact text exists for a call. Names the tool
+ * and action in words and says nothing it cannot know. Never a catalog
+ * description: those are model-facing and, under the description budget,
+ * can be a bare action list.
+ */
+export function genericImpactSummary(toolName: string, action: string | undefined): string {
+  const named = action !== undefined && ECHOABLE_ACTION.test(action) ? action : undefined;
+  return `Runs "${humanizeToolAction(toolName, named)}". There is no plain-language summary of this action, so check its arguments before approving.`;
+}
+
+const IDENTIFIER_TOKEN = /\b[a-z][a-z0-9]*_[a-z0-9_]+\b/;
+const SQUASHED_LIST = /[a-z],[a-z]/i;
+const SCHEMA_PUNCTUATION = /[{}<>]/;
+
+/**
+ * True when `text` reads as a sentence for a person: not an action list
+ * (`list,get,create`), not an identifier (`get_device_software`), not a
+ * schema fragment (`{deviceId, goal}`). Exported for the coverage contract.
+ */
+export function isProseImpactText(text: string): boolean {
+  const t = text.trim();
+  return /\s/.test(t) && !IDENTIFIER_TOKEN.test(t) && !SQUASHED_LIST.test(t) && !SCHEMA_PUNCTUATION.test(t);
+}
+
+/** The registry definition declares an enum for the tool's sub-operation key. */
+function hasActionEnum(toolName: string): boolean {
+  const schema = aiTools.get(toolName)?.definition.input_schema as { properties?: Record<string, { enum?: unknown }> } | undefined;
+  return Array.isArray(schema?.properties?.[TOOL_ACTION_INPUT_KEYS[toolName] ?? 'action']?.enum);
+}
+
 /**
  * Impact = a call-specific sentence from the actual arguments when the
- * tool+action allow one (see IMPACT_SUMMARY_BUILDERS above), otherwise the
- * first sentence of the tool description (or the guardrail description) —
- * resolved decision.
+ * tool+action allow one (see IMPACT_SUMMARY_BUILDERS above). Otherwise a
+ * single-action tool shows the first sentence of its description (or the
+ * guardrail description) when that sentence is prose; a multi-action tool's
+ * description is about the tool, not this action, so it and everything else
+ * get genericImpactSummary (#12774).
  */
-export function buildImpactSummary(toolName: string, input: Record<string, unknown>, guardrail: GuardrailCheck): string {
-  const specific = IMPACT_SUMMARY_BUILDERS[toolName]?.(input);
+export function buildImpactSummary(
+  toolName: string,
+  input: Record<string, unknown>,
+  guardrail: GuardrailCheck,
+  ctx: ImpactSummaryContext = {},
+): string {
+  const specific = IMPACT_SUMMARY_BUILDERS[toolName]?.(input, ctx);
   if (specific) return specific;
-  const definitionDescription = aiTools.get(toolName)?.definition.description;
-  const description = definitionDescription || guardrail.description || `Execute ${toolName}`;
-  return firstSentence(description);
+  const action = resolveActionForTool(toolName, input);
+  if (action === undefined && !hasActionEnum(toolName)) {
+    const description = aiTools.get(toolName)?.definition.description || guardrail.description;
+    const sentence = description ? firstSentence(description) : '';
+    if (isProseImpactText(sentence)) return sentence;
+  }
+  return genericImpactSummary(toolName, action);
 }
 
 /**
@@ -1404,6 +1658,22 @@ export async function createActionIntent(
   // outright rather than recorded as whatever synthetic user the agent's
   // attribution record carries — or, in the other direction, as a human
   // intent masquerading as an agent proposal.
+  // An MCP-filed run_script { proposalId } is decided by the partner's MCP
+  // unattended proposal ceiling on the MCP route, or by a person. No other
+  // autonomy may approve it at creation: refuse it outright if it carries
+  // ticket-autonomy, task or plan-approval context, so a future caller cannot
+  // add a path that approves it (the lane is refused below as 'mcp_origin').
+  if (
+    input.source === 'mcp_api'
+    && input.toolName === 'run_script'
+    && typeof (input.input as { proposalId?: unknown }).proposalId === 'string'
+    && (input.autonomy !== undefined || input.task !== undefined || input.planApproval !== undefined)
+  ) {
+    throw new ActionIntentError(
+      'an MCP proposal run cannot carry autonomy, task or plan-approval context',
+      'mcp_proposal_autonomy_not_allowed',
+    );
+  }
   if (AGENT_COORDINATOR_CARRIER_TOOLS.has(input.toolName) && input.coordinatorCarrier !== true) {
     throw new ActionIntentError(
       `"${input.toolName}" is an approval carrier only the Wisp coordinator may raise`,
@@ -1428,6 +1698,9 @@ export async function createActionIntent(
         : `source 'flow' / flowRun are reserved for the flow principal of that run (got principal '${auth.principal.kind}', source '${input.source}')`,
       'flow_source_mismatch',
     );
+  }
+  if (input.approverNote !== undefined && !flowPrincipal) {
+    throw new ActionIntentError('approverNote is reserved for the flow principal of a run', 'flow_source_mismatch');
   }
   const flowRunInput = flowPrincipal ? input.flowRun! : null;
   // Tool catalog W05 (#5220), Decision 12: built-in flow step names are not
@@ -2261,7 +2534,7 @@ export async function createActionIntent(
       }`
     : invokedFlow
     ? `Starts flow "${invokedFlow.flowName}" with inputs: ${flowInputKeys()}. Its own sensitive steps still wait for approval.`
-    : buildImpactSummary(input.toolName, input.input, guardrail);
+    : buildImpactSummary(input.toolName, input.input, guardrail, { agentRun: agentRun !== null });
   // Approver scope on a partner-wide intent. The summary is the risk line on every
   // approval surface, so it says who can approve whichever path filed this.
   let requirePartnerAxis = false;
@@ -2269,7 +2542,11 @@ export async function createActionIntent(
     const { intentRequiresPartnerAxisApprover } = await import('./partnerAxisApprover');
     requirePartnerAxis = await intentRequiresPartnerAxisApprover({ actionName: input.toolName, arguments: input.input, orgId });
   }
-  const impactSummary = requirePartnerAxis ? `${baseImpactSummary} ${PARTNER_LEVEL_APPROVER_NOTE}` : baseImpactSummary;
+  const impactSummary = [
+    baseImpactSummary,
+    ...(requirePartnerAxis ? [PARTNER_LEVEL_APPROVER_NOTE] : []),
+    ...(input.approverNote ? [input.approverNote] : []),
+  ].join(' ');
   // What the approver READS. `targetSummary` stays the audit signature.
   const labelReason = input.actionLabel ?? guardrail.description ?? null;
   // #5106 turned "on device 6eae0f70..." into "on <name>" using the SCOPED
@@ -2278,14 +2555,39 @@ export async function createActionIntent(
   // left the raw stub as the mobile takeover's headline, so resolve the
   // device THESE arguments name. One indexed, org-pinned read, and only when
   // the label really carries this call's stub — no read at all for the many
-  // tools whose description never mentions a device.
+  // tools whose description never mentions a device. #11674: the name follows
+  // the FILING principal's site scope (`auth`: org condition, site allowlist,
+  // exact-device ceiling); a device outside it keeps the stub.
   let labelDeviceName = scopedDeviceHostname;
   if (!labelDeviceName && labelReason) {
     const argDeviceId = argumentDeviceId(input.input);
     if (argDeviceId && hasDeviceIdStub(labelReason, argDeviceId)) {
-      labelDeviceName = await resolveApprovalDeviceName(argDeviceId, orgId);
+      labelDeviceName = await resolveApprovalDeviceName(argDeviceId, orgId, auth);
     }
   }
+  // #11674: the same for a ticket. "ticket #2aad0601..." becomes
+  // "ticket T-2026-0001" in the label the /approvals queue and the push show.
+  // The number only (never subject, requester or text), pinned to the intent's
+  // org and cut to the FILING principal's reach (`auth`: org condition, and
+  // site/device scope for a device-bound ticket), because that principal can
+  // read this label back from its own approval row. A ticket outside that
+  // reach, or a principal with no org condition, keeps the stub. Read only
+  // when the label carries the stub of the ticket THIS call acts on
+  // (`expectedTicketId` for a comment edit or delete). A flow step's label
+  // names no ticket, so it costs no read.
+  const labelTicketId = flowRunFacts ? null : argumentTicketId(input.toolName, input.input);
+  const labelTicketNumber = labelTicketId && labelReason && hasTicketIdStub(labelReason, labelTicketId)
+    ? await resolveApprovalTicketNumber(labelTicketId, orgId, auth)
+    : null;
+  // A patch install's headline counts its patches ("Install 3 patches on 2
+  // devices"); name them, so the approver sees WHAT is installed. Read only
+  // when the label leads with the install headline built from THESE
+  // arguments. `patches` is global, so the resolver joins through
+  // `device_patches` pinned to the intent's org, the call's devices and the
+  // FILING principal's reach (`auth`), and sanitizes the cross-tenant title.
+  const labelPatchNames = !flowRunFacts && labelReason && hasPatchInstallHeadline(input.toolName, labelReason, input.input)
+    ? await resolveApprovalPatchNames(input.input.patchIds, input.input.deviceIds, orgId, auth)
+    : null;
   // Tool catalog W04 (#5219), spec §6.5 card copy: a flow step reads
   // "Flow <name>" / "Step <id>: <tool>" — both from the server run.
   const actionLabel = flowRunFacts
@@ -2295,6 +2597,9 @@ export async function createActionIntent(
       input: input.input,
       reason: labelReason,
       deviceHostname: labelDeviceName,
+      ticketId: labelTicketId,
+      ticketNumber: labelTicketNumber,
+      patchNames: labelPatchNames,
     });
   const expiresAt = computeExpiresAt(input.source, approvalScope, input.chatApprovalWindowMs);
   const requestingClientLabel = flowRunFacts
@@ -2316,8 +2621,7 @@ export async function createActionIntent(
   // principal operation (manage_alerts:suppress and friends); requiring L3
   // re-auth on every one of them would defeat the point of a lightweight
   // supervised lane. Pinned by intentService.tier2Agent.test.ts.
-  const riskTier: 'medium' | 'high' | 'critical' =
-    guardrail.tier >= 4 ? 'critical' : guardrail.tier >= 3 ? 'high' : 'medium';
+  const riskTier: 'medium' | 'high' | 'critical' = riskTierLabel(guardrail.tier);
 
   const dbContext: DbAccessContext = {
     scope: 'organization',
@@ -2708,7 +3012,14 @@ export async function createActionIntent(
         ? (input.input as { proposalId?: unknown }).proposalId
         : undefined;
       let scriptLaneDecision: ScriptReviewerDecision | null = null;
-      if (!autonomyGranted && !planGranted && typeof proposalIdArg === 'string') {
+      if (typeof proposalIdArg === 'string' && input.source === 'mcp_api') {
+        // MCP proposal runs answer to the partner's MCP ceiling, decided on the
+        // MCP route before the call is filed here; a call filed here is one
+        // that gate refused, so it waits for a human. Unconditional: the
+        // creation-time guard above already refuses an MCP proposal run that
+        // carries autonomy or plan context, so neither can grant it either.
+        scriptLaneDecision = { granted: false, reason: 'mcp_origin' };
+      } else if (!autonomyGranted && !planGranted && typeof proposalIdArg === 'string') {
         const proposal = await loadProposalForRelease(db, proposalIdArg, orgId);
         const review = proposal ? await latestCompletedReview(db, proposal.id) : null;
         scriptLaneDecision = proposal
@@ -3383,12 +3694,12 @@ export async function createActionIntent(
 // runDeferredHumanFanout — the human-fallback degrade path (wave 5 Part B, #3827)
 // ---------------------------------------------------------------------------
 
-/** Mirrors createActionIntent's own tier→riskTier mapping (line ~666 above) —
- *  kept as a private one-liner rather than a shared export because the two
- *  call sites take DIFFERENT inputs (a live `GuardrailCheck.tier` at creation
- *  vs. a persisted `action_intents.risk_tier` column here) and the shared
- *  formula is a single ternary, not enough surface to be worth a public seam. */
-function riskTierLabel(tier: number): 'medium' | 'high' | 'critical' {
+/** The intent tier → approval-row riskTier mapping, shared by
+ *  createActionIntent (a live `GuardrailCheck.tier`) and the snapshot below (a
+ *  persisted `action_intents.risk_tier`). Exported so the route-parity
+ *  contract (aiToolMfaGate.routeParity.contract.test.ts) pins the tier the
+ *  approve-side session-MFA gate actually sees, not a copy of the formula. */
+export function riskTierLabel(tier: number): 'medium' | 'high' | 'critical' {
   return tier >= 4 ? 'critical' : tier >= 3 ? 'high' : 'medium';
 }
 
@@ -3949,6 +4260,15 @@ const DECISION_STATUSES: ReadonlySet<ActionIntentStatus> = new Set<ActionIntentS
  * approved/executing/completed/failed/rejected/expired/cancelled), so a
  * caller only needs to special-case `pending_approval` to detect "still
  * waiting" vs. "a decision (or a worker) already moved this."
+ *
+ * #12098: when the time runs out it reads the row once more before
+ * returning. The last poll can be up to 3 s old by then, and a decision made
+ * during that last sleep would otherwise come back as `pending_approval`. A
+ * settled wait (`signal`) returns without that read: the caller asked it to
+ * stop now. `pending_approval` is still not proof the intent is undecided
+ * (a decision can land right after this read); a caller that is about to call
+ * the intent expired must settle it with `closeOutUndecidedIntent`
+ * (./intentExpiry.ts) first.
  */
 export async function waitForIntentDecision(
   intentId: string,
@@ -3959,9 +4279,9 @@ export async function waitForIntentDecision(
   let pollInterval = 500;
   let lastStatus: ActionIntentStatus = 'pending_approval';
 
-  while (Date.now() - startTime < timeoutMs) {
-    if (signal?.aborted) return lastStatus;
-
+  // One poll. `found: false` means the row is gone and the wait should stop
+  // with what it last saw; a read error keeps the previous status.
+  const poll = async (): Promise<{ found: boolean }> => {
     try {
       const [row] = await withSystemDbAccessContext(() =>
         db
@@ -3970,18 +4290,26 @@ export async function waitForIntentDecision(
           .where(eq(actionIntents.id, intentId))
           .limit(1),
       );
-
-      if (!row) return lastStatus;
+      if (!row) return { found: false };
       lastStatus = row.status;
-      if (lastStatus !== 'pending_approval') return lastStatus;
     } catch (err) {
       console.error(`[intentService] waitForIntentDecision poll error for intent ${intentId}:`, err);
     }
+    return { found: true };
+  };
+
+  while (Date.now() - startTime < timeoutMs) {
+    if (signal?.aborted) return lastStatus;
+    if (!(await poll()).found) return lastStatus;
+    if (lastStatus !== 'pending_approval') return lastStatus;
 
     await new Promise((resolve) => setTimeout(resolve, pollInterval));
     pollInterval = Math.min(pollInterval * 1.5, 3000);
   }
 
+  // #12098: out of time. Read once more, so a decision made during the last
+  // sleep is returned rather than reported as still pending.
+  if (!signal?.aborted) await poll();
   return lastStatus;
 }
 

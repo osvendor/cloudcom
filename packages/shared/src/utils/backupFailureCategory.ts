@@ -31,6 +31,7 @@ export type BackupFailureCategory = (typeof BACKUP_FAILURE_CATEGORIES)[number];
 // with no matching cause keeps its category alone.
 export const BACKUP_FAILURE_CAUSES = [
   'storage_access_denied',
+  'storage_cap_exceeded',
   'storage_not_found',
   'storage_clock_skew',
   'storage_operation_failed',
@@ -70,7 +71,7 @@ const RULES: ReadonlyArray<{ category: BackupFailureCategory; pattern: RegExp }>
   {
     category: 'agent',
     pattern:
-      /\bbackup helper exited\b|\bipc recv error\b|\bipc: |\bdifferent snapshot than it was allowed\b|\bbackup component on this device\b|\breport its backup features\b|\bmalformed backup result payload\b/i,
+      /\bbackup helper exited\b|\bagent closed the backup helper session\b|\bbackup run never started\b|\bipc recv error\b|\bipc: |\bdifferent snapshot than it was allowed\b|\bbackup component on this device\b|\breport its backup features\b|\bmalformed backup result payload\b/i,
   },
   {
     category: 'configuration',
@@ -117,9 +118,16 @@ const STORE_CODE_CAUSES: ReadonlyArray<{ cause: BackupFailureCause; pattern: Reg
   { cause: 'storage_clock_skew', pattern: /\bRequestTimeTooSkewed\b/ },
 ];
 
+// #12623: the agent saw the store name an account cap or quota and added its
+// fixed token (storagesession/store_refusal.go) after the code, if any. A store
+// may say so under AccessDenied, so this outranks both the code and the status.
+// Anchored to the store's answer: a file path in the same line cannot match.
+const STORE_CAP_EXCEEDED = /\bstorage answered status \d{3} \((?:[A-Za-z0-9]{1,64}, )?provider_cap_exceeded\)/;
+
 const STORE_STATUS = /\bstorage answered status (\d{3})\b/i;
 
 function storeRefusalCause(text: string): BackupFailureCause | null {
+  if (STORE_CAP_EXCEEDED.test(text)) return 'storage_cap_exceeded';
   const byCode = STORE_CODE_CAUSES.find((rule) => rule.pattern.test(text));
   if (byCode) return byCode.cause;
   const status = Number(STORE_STATUS.exec(text)?.[1]);
@@ -133,10 +141,19 @@ function storeRefusalCause(text: string): BackupFailureCause | null {
 const CAUSE_RULES: ReadonlyArray<{ cause: BackupFailureCause; pattern: RegExp }> = [
   { cause: 'storage_operation_failed', pattern: /\bfailed with status 5\d\d after \d+ attempts\b/i },
   { cause: 'storage_session_expired', pattern: /\brenew rejected with status 410\b|\bsession is no longer usable\b/i },
-  { cause: 'helper_stopped', pattern: /\bbackup helper exited unexpectedly\b/i },
+  // #12193: a run lost from the helper's queue before it started. Ahead of
+  // helper_stopped because its text can quote why re-sending it failed.
+  { cause: 'never_started', pattern: /\bbackup run never started\b/i },
+  // The second form (#11044) is the agent closing the helper's session itself,
+  // which the agent used to report as the first.
+  {
+    cause: 'helper_stopped',
+    pattern: /\bbackup helper exited unexpectedly\b|\bagent closed the backup helper session\b/i,
+  },
   { cause: 'run_cancelled_on_device', pattern: /^context canceled\b/i },
   { cause: 'never_started', pattern: /\bdispatch never completed\b/i },
-  { cause: 'no_agent_signal', pattern: /\bno progress reported for\b/i },
+  // "no progress reported for" is the pre-#11766 wording of the same reap.
+  { cause: 'no_agent_signal', pattern: /\bno agent signal since\b|\bno progress reported for\b/i },
 ];
 
 function causeOfLine(text: string, category: BackupFailureCategory | null): BackupFailureCause | null {

@@ -86,7 +86,8 @@
     "checklistProgress": "{{done}}/{{total}} Schritte",
     "checklistTitle": "Checkliste: {{done}} von {{total}} Schritten erledigt",
     "merged": "Zusammengeführt",
-    "ageTitle": "Eröffnet {{created}} · Aktualisiert {{updated}}"
+    "ageTitle": "Eröffnet {{created}} · Aktualisiert {{updated}}",
+    "imported": "Importiert"
   },
   "ticketArchivedList": {
     "emptyTitle": "Keine archivierten Tickets.",
@@ -378,6 +379,7 @@
       "triage": "Triage-Anordnung",
       "newest": "Das Neueste zuerst",
       "oldest": "Älteste zuerst",
+      "updated": "Zuletzt aktualisiert",
       "due": "Fälligkeitsdatum"
     },
     "priority": {
@@ -445,7 +447,9 @@
         "paused": "SLA pausiert, {{relative}} übrig",
         "breached": "SLA durchbrochen"
       }
-    }
+    },
+    "importTickets": "Tickets importieren",
+    "importedOnly": "Nur importierte"
   },
   "ticketWorkbench": {
     "notFound": "Ticket nicht gefunden. Möglicherweise wurde es gelöscht oder Sie haben keinen Zugriff darauf.",
@@ -520,9 +524,17 @@
       "pickerLabel": "Zielticket",
       "searchPlaceholder": "Nach Nummer oder Betreff suchen",
       "pickerHint": "Nur offene Tickets dieser Organisation werden angezeigt, die ältesten zuerst.",
+      "pickerHintAll": "Offene, gelöste und geschlossene Tickets dieser Organisation werden aufgelistet, die ältesten zuerst.",
+      "includeClosed": "Gelöste und geschlossene Tickets einbeziehen",
+      "reopenFirst": "{{number}} ist geschlossen. Öffnen Sie es erneut, bevor Sie hineinzusammenführen, damit Antworten korrekt zugeordnet bleiben.",
+      "reopen": "{{number}} wieder öffnen",
+      "reopening": "Wird wieder geöffnet…",
+      "reopened": "{{number}} wurde wieder geöffnet.",
+      "reopenFailed": "Das Ticket konnte nicht wieder geöffnet werden.",
       "loading": "Tickets werden geladen …",
       "candidatesFailed": "Tickets konnten nicht geladen werden. Schließen Sie den Dialog und versuchen Sie es erneut.",
       "noCandidates": "Diese Organisation hat keine weiteren offenen Tickets.",
+      "noCandidatesAll": "Keine anderen Tickets in dieser Organisation.",
       "previewLoading": "Zusammenführung wird geprüft …",
       "previewFailed": "Diese Zusammenführung konnte nicht geprüft werden. Wählen Sie das Ticket erneut aus, um es noch einmal zu versuchen.",
       "side": {

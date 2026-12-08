@@ -13,7 +13,7 @@ import { pageEnvelope, pageParamSchema, readPageArgs } from './aiToolPagination'
 import { reportRunOwnerColumns } from './reportRunOwner';
 import type Anthropic from '@anthropic-ai/sdk';
 import { db, hasDbAccessContext, withDbTransaction } from '../db';
-import { pgErrorCode, pgErrorConstraint } from '../utils/pgErrors';
+import { pgErrorCode, pgErrorConstraint, isPgForeignKeyViolationCode } from '../utils/pgErrors';
 import {
   automationPolicies,
   automationPolicyCompliance,
@@ -31,7 +31,6 @@ import {
   devicePatches,
   patchJobs,
   patchJobResults,
-  patchRollbacks,
 } from '../db/schema/patches';
 import {
   deviceGroups,
@@ -68,6 +67,7 @@ import { eq, and, desc, sql, inArray, gte, lte, isNull, isNotNull, or, SQL } fro
 import { alertSiteScopeByDeviceIds, alertSiteScopeCondition } from '../routes/alerts/helpers';
 import type { AuthContext } from '../middleware/auth';
 import { isAutomationPrincipal } from '../middleware/principalKind';
+import { mfaGatedToolError } from './aiToolMfaGate';
 
 async function scheduleAiGroupPeripheralReconciliation(deviceIds: readonly string[]): Promise<void> {
   await Promise.all([...new Set(deviceIds)].map((deviceId) =>
@@ -113,6 +113,7 @@ import { assertReportExecutionPreflight } from './reportGenerationService';
 import { deleteDeviceGroup, DeviceGroupDeleteError } from './deviceGroupDelete';
 import { validateManualMembershipDevices } from './groupMembership';
 import { aiQueueCommandForExecution } from './aiDispatch';
+import { queuePatchRollbacks } from './patchRollback';
 import { CommandTypes } from './commandTypes';
 import { captureException } from './sentry';
 import { splitByOrg, type SplitByOrg } from './aiToolSplitByOrg';
@@ -753,7 +754,7 @@ function safeHandler(toolName: string, fn: FleetHandler): FleetHandler {
       console.error(`[fleet:${toolName}]`, input.action, message, err);
 
       // Surface specific DB constraint errors instead of generic "Operation failed"
-      if (code === '23503') {
+      if (isPgForeignKeyViolationCode(code)) {
         // #6206: a violated FK into `users` is a DIFFERENT failure from a
         // stale template/device/policy id, and the generic message actively
         // misdirects — it sends the reader looking for a deleted record when
@@ -861,6 +862,8 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
     },
     handler: safeHandler('manage_deployments', async (input, auth, context) => {
       const action = input.action as string;
+      const mfaError = mfaGatedToolError('manage_deployments', action, auth);
+      if (mfaError) return mfaError;
 
       // Creating or driving a deployment is an organization-wide change (the
       // target resolves against the whole org), matching routes/deployments.ts.
@@ -1235,6 +1238,8 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
     },
     handler: safeHandler('manage_patches', async (input, auth, context) => {
       const action = input.action as string;
+      const mfaError = mfaGatedToolError('manage_patches', action, auth);
+      if (mfaError) return mfaError;
       const orgId = getOrgId(auth);
 
       if (action === 'approve' || action === 'decline' || action === 'defer' || action === 'bulk_approve') {
@@ -1714,19 +1719,42 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         if (!Array.isArray(input.deviceIds) || input.deviceIds.length === 0) return JSON.stringify({ error: 'deviceIds is required for rollback' });
         if (!orgId) return JSON.stringify({ error: 'Organization context required' });
 
-        // Validate the device is accessible; its own org is authoritative (#7827).
-        const device = await resolveDeviceOrg(auth, (input.deviceIds as string[])[0]!);
-        if (!device) return JSON.stringify({ error: 'Device not found or access denied' });
-
-        const [rollback] = await db.insert(patchRollbacks).values({
-          deviceId: device.id,
+        // #12492: the same rollback as POST /patches/:id/rollback, for every
+        // listed device. Each device's own org is authoritative (#7827), and
+        // the site axis is app-layer only (RLS does NOT enforce it).
+        const rollback = await queuePatchRollbacks({
           patchId: input.patchId as string,
+          deviceIds: input.deviceIds as string[],
           reason: (input.notes as string) ?? 'Initiated via AI assistant',
-          status: 'pending',
           initiatedBy: auth.user.id,
-        }).returning();
-
-        return JSON.stringify({ success: true, rollbackId: rollback?.id, message: 'Rollback initiated' });
+          canAccess: (d) => auth.canAccessOrg(d.orgId) && !deviceSiteDenied(auth, d.siteId, d.id),
+          queue: (d, type, payload) =>
+            aiQueueCommandForExecution(auth, 'manage_patches', d.id, type, payload, { userId: auth.user.id, expectedOrgId: d.orgId }),
+        });
+        if (!rollback) return JSON.stringify({ error: 'Patch not found' });
+        const { queued, failed, skipped } = rollback;
+        if (rollback.accessibleDevices.length === 0) {
+          return JSON.stringify({
+            error: 'No rollback was queued: each device was not found or access denied, or does not have this patch installed (see skipped).',
+            skipped,
+          });
+        }
+        if (queued.length === 0) {
+          return JSON.stringify({
+            success: false,
+            error: `No rollback was queued: all ${failed.length} device(s) refused it (see failed[]).`,
+            queued,
+            failed,
+            skipped,
+          });
+        }
+        return JSON.stringify({
+          success: failed.length === 0,
+          message: `Rollback queued for ${queued.length} device(s)` + (failed.length > 0 ? `; ${failed.length} refused it (see failed[])` : '') + '.',
+          queued,
+          failed,
+          skipped,
+        });
       }
 
       if (action === 'device_history') {
@@ -2526,6 +2554,8 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
     },
     handler: safeHandler('manage_automations', async (input, auth) => {
       const action = input.action as string;
+      const mfaError = mfaGatedToolError('manage_automations', action, auth);
+      if (mfaError) return mfaError;
       const orgId = getOrgId(auth);
 
       // Site axis (app-layer only; RLS does NOT enforce it): an automation may

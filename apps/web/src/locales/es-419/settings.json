@@ -525,7 +525,8 @@
         "unverified": "Sin verificar",
         "failed": "Falló la verificación",
         "failedWithSummary": "Falló la verificación: {{summary}}",
-        "stale": "Verificar de nuevo: cambió el endpoint"
+        "stale": "Verificar de nuevo: cambió el endpoint",
+        "invalid": "Registro de verificación ilegible: verifica de nuevo"
       },
       "setPriceToEnable": "Define un precio para activarlo",
       "manual": {
@@ -595,7 +596,7 @@
       "verify": "Verificar",
       "verifyQueued": "Verificación del modelo en cola",
       "verifyFailed": "No se pudo poner en cola la verificación del modelo.",
-      "verifyGatewayHint": "Ejecuta una breve prueba de llamadas a herramientas contra tu endpoint (usa unos miles de tokens).",
+      "verifyGatewayHint": "Ejecuta una prueba de llamadas a herramientas contra tu endpoint. Consulta la nota de costos más arriba.",
       "remove": "Quitar modelo",
       "removeTitle": "¿Quitar este modelo?",
       "removeMessage": "«{{model}}» se eliminará de esta conexión. Se conserva el historial de uso y costos. Puedes volver a agregarlo más tarde.",
@@ -635,7 +636,7 @@
           "discovered": "listada por el endpoint"
         },
         "windowObserved": "Ventana de contexto: {{tokens}} tokens (informada por el endpoint {{age}}).",
-        "observedStale": "El endpoint informó por última vez {{tokens}} tokens {{age}}. Ese informe tiene más de una hora o es de una configuración anterior del endpoint, así que ya no limita nada.",
+        "observedStale": "El endpoint informó por última vez {{tokens}} tokens {{age}}. Una configuración posterior del endpoint o la lista de modelos reemplazó ese informe, así que ya no limita nada.",
         "overrideLabel": "Anulación de la ventana de contexto (tokens)",
         "overrideHint": "Solo para modelos en tu propio endpoint compatible con OpenAI. Déjalo en blanco para usar lo que el endpoint liste o informe. Las conversaciones nuevas usan el valor modificado; las abiertas conservan su límite actual, salvo que cambie el perfil que usan.",
         "surfacesTitle": "Lo que usa ahora cada función",
@@ -1010,6 +1011,7 @@
     "noLogo": "Sin logotipo",
     "uploadImage": "Subir imagen",
     "imageHelp": "PNG, JPEG o WebP, hasta 400 KB después de la codificación; las imágenes grandes se reducen a 800 px.",
+    "logoLowRes": "Este logotipo mide {{width}} × {{height}} px. Los informes, cotizaciones y facturas lo imprimen con hasta unos 64 mm (2,5 in) de ancho, por lo que se verá borroso al imprimir. Sube una versión de al menos 600 px en su lado más largo.",
     "invalidSavedLogo": "Los datos del logotipo guardado no son válidos. Elimínelos o suba uno nuevo.",
     "pasteUrl": "O pegar una imagen URL",
     "customCss": "Personalizado CSS",
@@ -2943,7 +2945,8 @@
         "not_found": "no es un script que el propietario de este agente pueda ver",
         "not_in_partner_baseline": "no está en la línea base del partner",
         "run_script_not_allowed": "\"Ejecutar un script\" no está permitido para este agente"
-      }
+      },
+      "circuitOpen": "El disyuntor de este agente está abierto para esta organización, así que no se inició ninguna ejecución. Restablécelo desde la fila del agente para volver a ejecutarlo."
     },
     "actions": {
       "add": "Nuevo agente",
@@ -3348,7 +3351,8 @@
           "turnCount": "Turnos",
           "summary": "Resumen",
           "computeCost": "Cómputo",
-          "computeEstimated": "(estimado)"
+          "computeEstimated": "(estimado)",
+          "scope": "Alcance"
         },
         "flags": {
           "budgetExceeded": "Presupuesto excedido",
@@ -3434,6 +3438,24 @@
           "partialNote": "Contabilización parcial mientras la autorización de política desatendida está deshabilitada — esto puede subestimar la exposición real.",
           "unavailable": "No hay una política de agente activa para la organización de esta ejecución.",
           "loading": "Cargando presupuesto…"
+        },
+        "scope": {
+          "org_one": "Toda la organización ({{count}} dispositivo al momento del inicio)",
+          "org_other": "Toda la organización ({{count}} dispositivos al momento del inicio)",
+          "site_one": "Sitio {{name}} ({{count}} dispositivo al momento del inicio)",
+          "site_other": "Sitio {{name}} ({{count}} dispositivos al momento del inicio)",
+          "siteUnnamed_one": "Un sitio ({{count}} dispositivo al momento del inicio)",
+          "siteUnnamed_other": "Un sitio ({{count}} dispositivos al momento del inicio)",
+          "devices_one": "{{count}} dispositivo seleccionado",
+          "devices_other": "{{count}} dispositivos seleccionados"
+        },
+        "chain": {
+          "title": "Esta investigación",
+          "description": "Cada paso continuó desde uno anterior y pudo usar los archivos que generaron los pasos previos.",
+          "step": "Paso {{step}}",
+          "current": "Esta ejecución",
+          "open": "Abrir ejecución",
+          "noGoal": "Sin objetivo registrado"
         }
       },
       "triage": {
@@ -5098,6 +5120,27 @@
           "hint": "Límite total de gasto por día entre todas las ejecuciones de este agente."
         }
       }
+    },
+    "circuit": {
+      "badge": "Disyuntor abierto",
+      "openedSince": "En pausa en {{org}} desde {{at}}.",
+      "opened": "En pausa en {{org}}.",
+      "reason": "Motivo: {{reason}}",
+      "reset": "Restablecer",
+      "dialog": {
+        "title": "¿Restablecer el disyuntor?",
+        "message": "{{agent}} volverá a ejecutarse en {{org}}. Si no se corrige lo que lo hizo fallar, se pausará otra vez tras la misma cantidad de fallas.",
+        "reasonLabel": "Motivo (se guarda en el registro de auditoría)",
+        "reasonPlaceholder": "Por ejemplo: la puerta de enlace del modelo volvió a funcionar",
+        "confirm": "Restablecer disyuntor"
+      },
+      "toasts": {
+        "reset": "Disyuntor restablecido. El agente puede volver a ejecutarse.",
+        "resetFailed": "No se pudo restablecer el disyuntor."
+      },
+      "errors": {
+        "mfaRequired": "Para restablecer un disyuntor se necesita una sesión iniciada con autenticación de dos factores. Vuelve a iniciar sesión con tu segundo factor."
+      }
     }
   },
   "apiKeyForm": {
@@ -5229,7 +5272,7 @@
     "deviceRevoked": "Dispositivo revocado",
     "deviceRenamed": "Dispositivo renombrado",
     "approvalSecurity": "Seguridad de aprobación",
-    "theseDevicesCanConfirmHighRiskApprovalsPrivilegedAccessA": "Estos dispositivos pueden confirmar aprobaciones de alto riesgo (acceso privilegiado y acciones de AI) mediante datos biométricos. Su teléfono se registra automáticamente cuando inicia sesión en la aplicación móvil Breeze; también puede registrar este navegador con Windows Hello o Touch ID. Todo esto es opcional: las aprobaciones funcionan aun sin estos métodos.",
+    "theseDevicesCanConfirmHighRiskApprovalsPrivilegedAccessA": "Estos dispositivos pueden confirmar aprobaciones de alto riesgo (acceso privilegiado y acciones de AI) mediante datos biométricos. Su teléfono se registra automáticamente cuando inicia sesión en la aplicación móvil Breeze; también puede registrar este navegador con Windows Hello o Touch ID. Para aprobar una solicitud de riesgo alto o crítico se necesita uno de estos dispositivos, salvo que la política de aprobación de su partner lo desactive. Las demás aprobaciones funcionan sin ellos.",
     "loadingApproverDevices": "Cargando dispositivos aprobadores...",
     "tryAgain": "Intentar otra vez",
     "noApproverDevicesRegisteredYetSignInToTheBreezeMobileApp": "Aún no se han registrado dispositivos aprobadores. Inicie sesión en la aplicación móvil Breeze en su teléfono y aparecerá aquí automáticamente, o registre este navegador a continuación para aprobar con un biométrico.",
@@ -5266,14 +5309,19 @@
     "useYourPasskeyOrAuthenticatorCodeInstead": "Use su clave de acceso o código del autenticador en su lugar: recargue la página para actualizar sus opciones.",
     "pendingActivatesOnFirstApproval": "Pendiente: se activa con la primera aprobación",
     "sessionExpiredReloadAndTryAgain": "La sesión expiró: recargue la página y vuelva a intentarlo.",
-    "registrationCancelled": "Se canceló el registro."
+    "registrationCancelled": "Se canceló el registro.",
+    "ssoVerificationExpired": "La verificación con tu proveedor de identidad expiró o ya se usó. Verifica de nuevo para registrar este dispositivo.",
+    "signInOptionsChanged": "Tus opciones de inicio de sesión cambiaron. Vuelve a cargar la página e inténtalo de nuevo."
   },
   "stepUpPrompt": {
     "youWillConfirmWithYourPasskey": "Confirmará con su clave de acceso (Touch ID/Windows Hello) al registrarse.",
     "authenticatorCode": "Código del autenticador",
     "confirmYourPassword": "Confirme su contraseña",
     "switchToAuthenticatorCode": "Usar la aplicación de autenticación en su lugar",
-    "usePasskeyInstead": "Usar tu clave de acceso en su lugar"
+    "usePasskeyInstead": "Usar tu clave de acceso en su lugar",
+    "ssoVerifyFirst": "Esta cuenta inicia sesión a través de tu proveedor de identidad y no tiene contraseña. Primero verifica con tu proveedor y luego registra este dispositivo.",
+    "ssoVerifyButton": "Verificar con tu proveedor de identidad",
+    "ssoVerified": "Identidad verificada. Registra este dispositivo en los próximos 5 minutos."
   },
   "cannedResponsesCard": {
     "cannedResponses": "Respuestas enlatadas",
@@ -5532,7 +5580,12 @@
     "networkError": "error de red",
     "networkErrorDuringRevoke": "Error de red durante la revocación",
     "revoking": "Revocando…",
-    "revoke": "Revocar"
+    "revoke": "Revocar",
+    "toolListFull": "Lista de herramientas: Completa",
+    "toolListProgressive": "Lista de herramientas: Progresiva",
+    "toolListDefault": "Lista de herramientas: predeterminado de la implementación",
+    "toolListMixed": "Lista de herramientas: varía según la conexión",
+    "toolListHint": "Cada persona lo define para su propia conexión en Cuenta → Aplicaciones conectadas."
   },
   "mFASettings": {
     "saveRecoveryCodesDescription": "Guarde estos códigos en un lugar seguro. Cada código se puede usar una sola vez. No se pueden volver a mostrar.",
@@ -5880,7 +5933,8 @@
   "settingsSectionNav": {
     "settingsSection": "Sección de configuración",
     "settingsSections": "Secciones de configuración",
-    "unsavedChanges": "{{label}} (cambios no guardados)"
+    "unsavedChanges": "{{label}} (cambios no guardados)",
+    "withStatus": "{{name}}, {{status}}"
   },
   "ssoProviderForm": {
     "providerNameIsRequired": "El nombre del proveedor es obligatorio.",
@@ -8045,7 +8099,18 @@
     "saved": "Configuración de creación de scripts guardada.",
     "saveFailed": "No se pudieron guardar esos ajustes.",
     "loading": "Cargando…",
-    "loadFailed": "No se pudo cargar la configuración de creación de scripts."
+    "loadFailed": "No se pudo cargar la configuración de creación de scripts.",
+    "mcpCeiling": {
+      "title": "Ejecuciones de scripts MCP sin supervisión",
+      "description": "El riesgo revisado más alto con el que un principal de MCP incluido en MCP_UNATTENDED_TIER3_PRINCIPALS puede ejecutar un script propuesto por la IA sin aprobación humana, hasta Medio. La ejecución también debe cumplir las reglas del carril de scripts desatendidos para la organización del dispositivo: su activación, las clases de impacto permitidas, los recursos protegidos, el interruptor de seguridad y el límite por hora. Por encima del límite, toda ejecución requiere aprobación.",
+      "label": "Ejecutar sin aprobación hasta",
+      "options": {
+        "none": "Nunca (siempre requerir aprobación)",
+        "low": "Bajo",
+        "medium": "Medio"
+      },
+      "stepUpBody": "Subir este límite requiere una nueva verificación de seguridad. Confirma y luego selecciona Guardar otra vez."
+    }
   },
   "ticketingHubPage": {
     "heading": "Configuración de tickets",
@@ -8289,6 +8354,10 @@
     "heading": "Plan y funciones",
     "description": "Lo que incluye tu plan. Las funciones bloqueadas siguen visibles para que veas lo que agrega una mejora.",
     "currentPlan": "Plan actual",
+    "changePlan": "Cambiar plan",
+    "enrollmentPaused": "La inscripción de nuevos dispositivos está en pausa: {{active}} de {{limit}} dispositivos.",
+    "enrollmentPausedNoCounts": "La inscripción de nuevos dispositivos está en pausa porque tu cuenta alcanzó su límite de dispositivos.",
+    "enrollmentPausedChangePlan": "Cambia tu plan para agregar más.",
     "plans": {
       "free": "Gratuito",
       "starter": "Starter",
@@ -8524,6 +8593,7 @@
     "pickUser": "Selecciona un técnico",
     "pickPrompt": "Elige una opción arriba para ver su memoria.",
     "showContent": "Mostrar contenido",
+    "subjectFallback": "Instrucción permanente",
     "hideContent": "Ocultar contenido",
     "conversationUnavailable": "Esta conversación ya no está disponible.",
     "usersLoadFailed": "No se pudieron cargar los técnicos."
@@ -8814,5 +8884,169 @@
     },
     "refreshFailed": "No se pudieron actualizar las solicitudes de acceso, por lo que esta lista puede estar desactualizada.",
     "more": "Se muestran las primeras {{count}} solicitudes. Decida sobre estas para ver el resto."
+  },
+  "portalDirectory": {
+    "title": "Desaprovisionamiento desde el directorio",
+    "descriptionMicrosoft": "Cuando su cliente deshabilita o elimina a alguien en Microsoft Entra, el inicio de sesión con Microsoft de esa persona se desactiva aquí. Solo cuentan las lecturas completas del directorio.",
+    "descriptionGoogle": "Cuando su cliente suspende o elimina a alguien en Google Workspace, el inicio de sesión con Google de esa persona se desactiva aquí. Solo cuentan las lecturas completas del directorio.",
+    "descriptionBoth": "Cuando su cliente deshabilita, suspende o elimina a alguien en Microsoft Entra o Google Workspace, el inicio de sesión del directorio de esa persona se desactiva aquí. Solo cuentan las lecturas completas del directorio.",
+    "loading": "Cargando el desaprovisionamiento desde el directorio…",
+    "empty": "El directorio no marca a nadie.",
+    "mode": {
+      "report": "Solo informe: todavía no se deshabilita a nadie automáticamente. La lista de abajo muestra lo que ocurriría.",
+      "enforce": "Activado: las personas que el directorio deshabilita o elimina pierden su inicio de sesión del directorio. El primer lote de cada directorio espera su decisión."
+    },
+    "sources": {
+      "entra": "Microsoft",
+      "google": "Google"
+    },
+    "source": {
+      "never": "Aún no se ha leído el directorio.",
+      "lastRead": "Última lectura {{when}}",
+      "evaluated_one": "Lectura completa: {{count}} persona en el directorio.",
+      "evaluated_other": "Lectura completa: {{count}} personas en el directorio.",
+      "suspectShrink": "El directorio se redujo bruscamente desde la lectura anterior, así que no se cambió nada. Primero debe confirmarlo una segunda lectura.",
+      "nothingChanged": "No cambió nada.",
+      "tenantLink": "Verificar su tenant de Microsoft"
+    },
+    "runReasons": {
+      "tenant_not_proven": "El tenant de Microsoft de esta organización no está verificado.",
+      "tenant_mismatch": "La conexión de Microsoft 365 lee un tenant distinto del verificado para esta organización.",
+      "connection_inactive": "La conexión del directorio no está activa.",
+      "org_inactive": "Esta organización o su partner no está activo.",
+      "sync_incomplete": "La última lectura del directorio estuvo incompleta, así que no se cambió nada.",
+      "directory_too_large": "Este directorio supera el límite de sincronización; el desaprovisionamiento no está disponible. Use el aprovisionamiento SCIM cuando esté disponible.",
+      "scope_missing": "A la delegación en todo el dominio de la conexión de Google le falta el alcance admin.directory.user.",
+      "access_denied": "Google rechazó el acceso al directorio.",
+      "unavailable": "No se pudo acceder al directorio.",
+      "connection_invalid": "No se pudieron usar las credenciales de la conexión de Google.",
+      "admin_not_admin": "La cuenta de administrador de la conexión de Google ya no es un administrador activo.",
+      "mixed_customer": "El listado de Google mezclaba usuarios de otro Workspace.",
+      "malformed": "El directorio devolvió usuarios que no se pudieron leer.",
+      "unknown": "No se usó la lectura."
+    },
+    "holdReasons": {
+      "first_enforcement": "primera vez para este directorio",
+      "threshold": "más personas de lo habitual"
+    },
+    "held": {
+      "summary_one": "{{source}}: {{count}} persona espera su decisión.",
+      "summary_other": "{{source}}: {{count}} personas esperan su decisión.",
+      "because": "En espera: {{reason}}.",
+      "apply": "Aplicar",
+      "dismiss": "Descartar"
+    },
+    "confirm": {
+      "applyTitle": "¿Desactivar estos inicios de sesión?",
+      "applyMessage_one": "Esto desactiva el inicio de sesión del directorio de {{count}} persona y deshabilita su cuenta si no tiene otra forma de iniciar sesión. En espera: {{reason}}. Puede restaurar a cada una desde la lista de usuarios.",
+      "applyMessage_other": "Esto desactiva el inicio de sesión del directorio de {{count}} personas y deshabilita cada cuenta que no tenga otra forma de iniciar sesión. En espera: {{reason}}. Puede restaurar a cada una desde la lista de usuarios.",
+      "dismissTitle": "¿Descartar este lote?",
+      "dismissMessage_one": "No cambia nadie. {{count}} persona queda exenta hasta que una lectura más reciente del directorio la muestre habilitada. En espera: {{reason}}.",
+      "dismissMessage_other": "No cambia nadie. {{count}} personas quedan exentas hasta que una lectura más reciente del directorio las muestre habilitadas. En espera: {{reason}}."
+    },
+    "columns": {
+      "person": "Persona",
+      "provider": "Directorio",
+      "reason": "Lo que indica el directorio",
+      "effect": "Efecto"
+    },
+    "actionReasons": {
+      "account_disabled": "Deshabilitada en el directorio",
+      "absent": "Eliminada del directorio",
+      "suspended": "Suspendida en el directorio",
+      "archived": "Archivada en el directorio"
+    },
+    "effects": {
+      "identity_and_account": "Deshabilita la cuenta",
+      "identityEntra": "Desactiva solo el inicio de sesión con Microsoft",
+      "identityGoogle": "Desactiva solo el inicio de sesión con Google"
+    },
+    "tags": {
+      "keepsPassword": "Conserva el acceso con contraseña",
+      "rearmed": "Restaurada o descartada por su equipo; el directorio sigue indicando que esta persona está deshabilitada"
+    },
+    "blockers": {
+      "entra_directory": "directorio de Microsoft",
+      "google_directory": "directorio de Google",
+      "scim": "aprovisionamiento SCIM",
+      "msp": "su equipo",
+      "unknown": "otro origen"
+    },
+    "users": {
+      "disabledEntra": "Inicio de sesión con Microsoft desactivado por {{blockers}}",
+      "disabledGoogle": "Inicio de sesión con Google desactivado por {{blockers}}",
+      "restore": "Restaurar",
+      "remove": "Quitar inicio de sesión",
+      "disabledBy": {
+        "msp": "Desactivado por su equipo",
+        "directory": "Desactivado por el directorio",
+        "scim": "Desactivado por el aprovisionamiento SCIM"
+      }
+    },
+    "restore": {
+      "title": "¿Restaurar este método de inicio de sesión?",
+      "message": "Vuelve a activar el inicio de sesión con {{provider}} de {{email}} y elimina todos los bloqueos: {{blockers}}.",
+      "rearmNote": "El directorio no lo volverá a desactivar hasta que una lectura más reciente del directorio muestre a esta persona habilitada.",
+      "reactivate": "Reactivar también la cuenta",
+      "confirmMsp": "Su equipo deshabilitó esta cuenta. Quiero volver a habilitarla."
+    },
+    "remove": {
+      "title": "¿Quitar este método de inicio de sesión?",
+      "message": "Quita el inicio de sesión de {{provider}} deshabilitado de {{email}}. Úselo cuando la persona se eliminó y se volvió a crear en el directorio. Si era su único método de inicio de sesión, reactive la cuenta y envíe una invitación."
+    },
+    "toasts": {
+      "applying": "Aplicando el lote. Los cambios aparecerán aquí en breve.",
+      "dismissed": "Lote descartado",
+      "restored": "Método de inicio de sesión restaurado",
+      "removed": "Método de inicio de sesión quitado"
+    },
+    "errors": {
+      "load": "No se pudo cargar el desaprovisionamiento desde el directorio.",
+      "decide": "No se pudo guardar su decisión.",
+      "stale": "Este lote cambió desde que lo abrió. Revise la lista actualizada e inténtelo de nuevo.",
+      "notHeld": "Este lote ya no está esperando una decisión.",
+      "enforcementOff": "El desaprovisionamiento está en modo solo informe en este servidor, así que no hay nada que aplicar."
+    }
+  },
+  "portalScim": {
+    "title": "Aprovisionamiento de Microsoft Entra (SCIM)",
+    "description": "Permita que el inquilino de Entra del cliente cree cuentas del portal para las personas asignadas a la aplicación Breeze Portal y las deshabilite cuando se vayan.",
+    "loading": "Cargando el aprovisionamiento…",
+    "retry": "Volver a intentar",
+    "refreshFailed": "No se pudo actualizar. Es posible que lo que ve no esté al día.",
+    "needsTenant": "Compruebe arriba el inquilino de Microsoft de esta organización antes de configurar el aprovisionamiento.",
+    "tenantUrl": "URL de inquilino",
+    "noBaseUrl": "La dirección pública de la API no está configurada, así que no se puede mostrar la URL de inquilino. Pida a su administrador que configure PUBLIC_API_URL.",
+    "counts": "{{provisioned}} aprovisionadas · {{deactivated}} deshabilitadas por el directorio",
+    "secretOnce": "Copie este token ahora y péguelo en el campo Token secreto de la aplicación de Entra. No se volverá a mostrar.",
+    "secretToken": "Token secreto",
+    "secretDone": "Ya lo copié",
+    "lastUsed": "Último uso {{date}}",
+    "neverUsed": "Aún no se ha usado",
+    "notWorking": "No funciona: el inquilino comprobado de esta organización cambió",
+    "revoke": "Revocar",
+    "label": "Nombre del token",
+    "create": "Crear token de aprovisionamiento",
+    "createSubmit": "Crear",
+    "cancel": "Cancelar",
+    "copy": "Copiar",
+    "copied": "Copiado",
+    "copyFailed": "No se pudo copiar al portapapeles.",
+    "revokeConfirm": {
+      "title": "¿Revocar este token de aprovisionamiento?",
+      "message": "Entra deja de aprovisionar con \"{{label}}\" de inmediato. Las personas ya aprovisionadas conservan sus cuentas."
+    },
+    "toasts": {
+      "created": "Token de aprovisionamiento creado.",
+      "revoked": "Token de aprovisionamiento revocado."
+    },
+    "errors": {
+      "load": "No se pudo cargar el aprovisionamiento.",
+      "create": "No se pudo crear el token de aprovisionamiento.",
+      "revoke": "No se pudo revocar el token de aprovisionamiento.",
+      "tenantNotProven": "Compruebe el inquilino de Microsoft de esta organización antes de crear un token de aprovisionamiento.",
+      "limit": "Esta organización ya tiene dos tokens de aprovisionamiento activos. Revoque uno primero.",
+      "notFound": "Ese token de aprovisionamiento ya no existe."
+    }
   }
 }

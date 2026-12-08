@@ -62,7 +62,7 @@
     "launcherSkip": {
       "configError": "Não foi possível resolver a ferramenta remota configurada pelo parceiro (erro de configuração). Voltando para a área de trabalho remota integrada.",
       "emptyUrlTemplate": "A ferramenta remota configurada pelo parceiro não tem um modelo de URL definido. Voltando para a área de trabalho remota integrada.",
-      "missingIdentifier": "Este dispositivo não possui o identificador individual exigido pela ferramenta remota configurada pelo parceiro (por exemplo, o ID do RustDesk). Usando a área de trabalho remota integrada. Defina o identificador em Configurações do Dispositivo → Campos Personalizados.",
+      "missingIdentifier": "Este dispositivo não possui o identificador individual exigido pela ferramenta remota configurada pelo parceiro (por exemplo, o ID do RustDesk). Usando a área de trabalho remota integrada. Defina o identificador na aba Detalhes do dispositivo → Campos Personalizados.",
       "providerDisabled": "A ferramenta remota configurada pelo parceiro está desativada para este dispositivo. Usando a área de trabalho remota integrada."
     },
     "launching": "Iniciando...",
@@ -245,6 +245,7 @@
     "unverifiedHint": "O dispositivo não respondeu a tempo — atualize para verificar"
   },
   "fileManager": {
+    "absolutePathHint": "Digite o caminho absoluto da pasta",
     "activeCount": "{{count}} ativo(s)",
     "activity": "Atividade",
     "cancelled": "Cancelado",
@@ -270,6 +271,7 @@
       "upload": "Falha ao enviar",
       "uploadTimeout": "O envio expirou após 2 minutos. O arquivo ainda pode ser gravado no dispositivo — atualize para verificar."
     },
+    "folderPath": "Caminho da pasta",
     "freeOf": "{{free}} livres de {{total}}",
     "goUp": "Subir",
     "home": "Início",
@@ -284,6 +286,7 @@
       "invalidName": "O nome da pasta não pode conter separadores de caminho nem caracteres não permitidos pelo sistema de arquivos deste dispositivo.",
       "nameExists": "Já existe um arquivo ou uma pasta com este nome aqui."
     },
+    "openFolder": "Abrir pasta",
     "selectedCount": "Quantidade selecionada",
     "size": "Tamanho",
     "title": "Gerenciador de Arquivos",
@@ -488,6 +491,7 @@
       "connection": "Erro de conexão",
       "createSession": "Falha ao criar a sessão",
       "createTicket": "Falha ao criar o tíquete de conexão",
+      "endSession": "Falha ao encerrar a sessão",
       "failed": "Falha na conexão",
       "initialize": "Falha ao inicializar o terminal",
       "invalidTicket": "Resposta de tíquete de conexão inválida",
@@ -703,7 +707,6 @@
       "disconnected": "Desconectado",
       "failed": "Falhou",
       "pending": "Pendente",
-      "endedByUser": "Encerrada pelo usuário",
       "teardownPending": "Encerrando (aguardando o dispositivo)"
     },
     "subtitle": "Log de auditoria de acesso remoto",
@@ -715,7 +718,22 @@
       "terminal": "Terminal"
     },
     "viewDetails": "Ver detalhes",
-    "yesterdayAt": "Ontem {{time}}"
+    "yesterdayAt": "Ontem {{time}}",
+    "endReasons": {
+      "endedByUser": "Encerrada pelo usuário",
+      "operatorEnded": "Encerrada por um técnico",
+      "viewerClosed": "Visualizador fechado",
+      "connectionLost": "Conexão com o visualizador perdida",
+      "peerDisconnected": "Conexão encerrada",
+      "neverConnected": "Nunca conectou",
+      "superseded": "Substituída por uma sessão mais recente",
+      "captureFailed": "Captura de tela interrompida",
+      "startFailed": "Falha ao iniciar",
+      "consentDenied": "Consentimento recusado",
+      "accessRevoked": "Acesso revogado",
+      "maxDuration": "Duração máxima da sessão atingida",
+      "deviceRemoved": "Dispositivo removido ou reinstalado"
+    }
   },
   "sessionHistoryPage": {
     "detailsTitle": "Detalhes da sessão",
@@ -732,7 +750,8 @@
       "started": "Iniciada",
       "userId": "ID do usuário",
       "os": "SO",
-      "email": "E-mail"
+      "email": "E-mail",
+      "error": "Erro"
     },
     "sections": {
       "recording": "Gravação",
@@ -740,7 +759,6 @@
       "timeline": "Linha do tempo"
     },
     "subtitle": "Visualize e audite sessões de acesso remoto",
-    "endedByUser": "Encerrada pelo usuário",
     "teardownPending": "Aguardando confirmação do dispositivo",
     "title": "Histórico de Sessões",
     "viewDevice": "Ver dispositivo",
@@ -833,18 +851,24 @@
     },
     "code": {
       "heading": "Passe este código para a pessoa que você está atendendo",
-      "shownOnce": "Copie este código agora. O Breeze armazena apenas um hash dele, portanto, ao sair ou recarregar esta página, ele não poderá ser recuperado — você teria que iniciar uma nova sessão.",
+      "visibleWhilePending": "O código permanece aqui até que a pessoa o use ou ele expire. Ele funciona apenas uma vez.",
       "expires": "Expira às {{time}}",
+      "expiresIn": "Expira em {{time}}",
+      "expired": "Este código expirou. Gere um novo código para continuar usando esta sessão.",
       "instructions": "Envie o link, peça para executar o cliente baixado e digitar o código.",
       "copyCode": "Copiar código",
       "copyLink": "Copiar link de download",
       "copiedCode": "Código copiado para a área de transferência",
       "copiedLink": "Link de download copiado para a área de transferência",
-      "copyFailed": "Não foi possível copiar para a área de transferência"
+      "copyFailed": "Não foi possível copiar para a área de transferência",
+      "newCode": "Novo código",
+      "newCodeSubmitting": "Gerando código…",
+      "newCodeSuccess": "Novo código gerado. O código anterior não funciona mais.",
+      "newCodeError": "Não foi possível gerar um novo código"
     },
     "detail": {
       "heading": "Detalhes da sessão",
-      "noCode": "O código de uso único foi exibido apenas quando esta sessão foi criada e não pode ser recuperado. Inicie uma nova sessão se a pessoa precisar de outro código.",
+      "noCode": "Nenhum código é exibido para esta sessão. Gere um novo código se a pessoa ainda precisar de um.",
       "attribution": "Referência",
       "close": "Fechar os detalhes da sessão"
     },

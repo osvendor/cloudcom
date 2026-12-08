@@ -86,7 +86,8 @@
     "checklistProgress": "{{done}}/{{total}} pasos",
     "checklistTitle": "Lista de verificación: {{done}} de {{total}} pasos completados",
     "merged": "Fusionado",
-    "ageTitle": "Abierto {{created}} · Actualizado {{updated}}"
+    "ageTitle": "Abierto {{created}} · Actualizado {{updated}}",
+    "imported": "Importado"
   },
   "ticketArchivedList": {
     "emptyTitle": "No hay tickets archivados.",
@@ -378,6 +379,7 @@
       "triage": "orden de triaje",
       "newest": "Lo nuevo primero",
       "oldest": "El más viejo primero",
+      "updated": "Actualizados recientemente",
       "due": "Fecha de vencimiento"
     },
     "priority": {
@@ -445,7 +447,9 @@
         "paused": "SLA en pausa, quedan {{relative}}",
         "breached": "SLA violado"
       }
-    }
+    },
+    "importTickets": "Importar tickets",
+    "importedOnly": "Solo importados"
   },
   "ticketWorkbench": {
     "notFound": "No se encontró el ticket. Es posible que se haya eliminado o que usted no tenga acceso.",
@@ -520,9 +524,17 @@
       "pickerLabel": "Ticket de destino",
       "searchPlaceholder": "Buscar por número o asunto",
       "pickerHint": "Solo se muestran los tickets abiertos de esta organización, del más antiguo al más reciente.",
+      "pickerHintAll": "Se muestran los tickets abiertos, resueltos y cerrados de esta organización, los más antiguos primero.",
+      "includeClosed": "Incluir tickets resueltos y cerrados",
+      "reopenFirst": "{{number}} está cerrado. Reábralo antes de combinar en él, para que las respuestas sigan asociándose correctamente.",
+      "reopen": "Reabrir {{number}}",
+      "reopening": "Reabriendo…",
+      "reopened": "Se reabrió {{number}}.",
+      "reopenFailed": "No se pudo reabrir el ticket.",
       "loading": "Cargando tickets…",
       "candidatesFailed": "No se pudieron cargar los tickets. Cierre el cuadro de diálogo e inténtelo de nuevo.",
       "noCandidates": "No hay otros tickets abiertos en esta organización.",
+      "noCandidatesAll": "No hay otros tickets en esta organización.",
       "previewLoading": "Comprobando la fusión…",
       "previewFailed": "No se pudo comprobar esta fusión. Vuelva a elegir el ticket para reintentar.",
       "side": {

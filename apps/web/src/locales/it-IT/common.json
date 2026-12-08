@@ -32,6 +32,9 @@
     "networkMonitor": "Rete",
     "jobs": "Attività",
     "flows": "Flussi",
+    "previewTag": "Anteprima",
+    "automations": "Automazioni",
+    "automationsSections": "Sezioni delle automazioni",
     "monitoring": "Monitoraggio",
     "networkDiscovery": "Rilevamento rete",
     "edr": "EDR",
@@ -803,6 +806,7 @@
         "devices": "Dispositivi",
         "scripts": "Script",
         "alerts": "Avvisi",
+        "pages": "Pagine",
         "users": "Utenti",
         "settings": "Impostazioni",
         "recent-devices": "Dispositivi recenti",
@@ -822,7 +826,9 @@
         "wispHome": "Apri Wisp",
         "wispHomeDescription": "Vai alla tua home di Wisp"
       },
-      "numberHint": "{{mod}}1–9 per aprire"
+      "numberHint": "{{mod}}1–9 per aprire",
+      "thisCustomerOnly": "Solo questo cliente",
+      "partnerWide": "Intero partner"
     },
     "notifications": {
       "title": "Notifiche",
@@ -834,6 +840,8 @@
       "unread_other": "{{count}} non lette",
       "markAllRead": "Segna tutto letto",
       "markAllUnread": "Segna tutto come non letto",
+      "muteSound": "Disattiva suono approvazioni",
+      "unmuteSound": "Attiva suono approvazioni",
       "confirmClear": "Conferma cancellazione",
       "clearAll": "Cancella tutto",
       "loading": "Caricamento notifiche...",
@@ -2412,6 +2420,8 @@
           "closed": "chiuso"
         },
         "viewInSource": "Visualizza in {{source}}",
+        "disconnectedIntegration": "Integrazione disconnessa",
+        "disconnectedIntegrationTooltip": "Sincronizzato da un'integrazione che non è più collegata",
         "promoteFromEdr": "Promuovi dalla vista EDR.",
         "pagination": "Pagina {{page}} di {{totalPages}} ({{total}} totale)",
         "previous": "Precedente",
@@ -2470,6 +2480,7 @@
           "invalidTimeRange": "L'ora di inizio deve essere precedente all'ora di fine.",
           "searchFailed": "Impossibile cercare nei log",
           "saveFailed": "Impossibile salvare la query",
+          "savedQueriesFailed": "Impossibile caricare le query salvate.",
           "noRowsExport": "Nessuna riga da esportare."
         },
         "savePrompt": "Dai un nome a questa query salvata:",
@@ -2489,10 +2500,14 @@
         },
         "searchFleetLogs": "Cerca i registri della flotta",
         "saveQuery": "Salva query",
+        "usingSavedFilters": "Questa ricerca usa i filtri salvati.",
+        "customSearch": "Ricerca personalizzata",
+        "savedQueries": "Query salvate",
         "exportCsv": "Esporta CSV",
         "resultsTitle": "Risultati della ricerca",
         "loading": "Caricamento...",
         "resultsCount": "{{shown}} visualizzati su {{total}} totali",
+        "resultsCountWithoutTotal": "{{shown}} visualizzati",
         "table": {
           "timestamp": "Timestamp",
           "level": "Livello",
@@ -2502,6 +2517,7 @@
         "unknownSite": "Sito sconosciuto",
         "empty": "Nessun log corrispondeva ai filtri correnti.",
         "pageCount": "Pagina {{page}} di {{totalPages}}",
+        "currentPage": "Pagina {{page}}",
         "previous": "Precedente"
       }
     },
@@ -2849,6 +2865,27 @@
         "admin": "Amministrazione",
         "ai": "Agenti IA"
       }
+    },
+    "mcpToolListMode": {
+      "label": "Elenco degli strumenti MCP",
+      "inherit": "Eredita (predefinito della distribuzione: {{mode}})",
+      "full": "Completo",
+      "progressive": "Progressivo",
+      "mixed": "Più valori",
+      "effective": "Mostrato ora: {{mode}} — {{source}}",
+      "effectiveUnsaved": "Verrà mostrato: {{mode}} — {{source}}",
+      "sourceKey": "impostato su questa chiave",
+      "sourceConnection": "impostato su questa connessione",
+      "sourceDeploymentDefault": "predefinito della distribuzione",
+      "hint": "L’elenco completo mostra tutti gli strumenti. Quello progressivo mostra un piccolo nucleo più la ricerca degli strumenti, per i client che non hanno una ricerca degli strumenti propria. Cambia ciò che viene mostrato, mai ciò che è consentito.",
+      "perKey": "Impostato per chiave. Le organizzazioni non possono sostituirlo.",
+      "perConnection": "Impostato per connessione. Le organizzazioni non possono sostituirlo.",
+      "allConnections": "Si applica a tutte le tue connessioni attive a questa app, in tutti i partner.",
+      "mixedHelp": "Le tue connessioni a questa app hanno valori diversi. Scegline uno da applicare a tutte.",
+      "save": "Salva elenco degli strumenti",
+      "saving": "Salvataggio in corso…",
+      "saved": "Elenco degli strumenti MCP salvato",
+      "saveFailed": "Impossibile salvare l’elenco degli strumenti MCP"
     }
   },
   "whatsNew": {

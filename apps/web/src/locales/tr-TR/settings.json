@@ -525,7 +525,8 @@
         "unverified": "Doğrulanmadı",
         "failed": "Doğrulama başarısız",
         "failedWithSummary": "Doğrulama başarısız: {{summary}}",
-        "stale": "Yeniden doğrulayın: uç nokta değişti"
+        "stale": "Yeniden doğrulayın: uç nokta değişti",
+        "invalid": "Doğrulama kaydı okunamıyor: yeniden doğrulayın"
       },
       "setPriceToEnable": "Etkinleştirmek için bir fiyat belirleyin",
       "manual": {
@@ -595,7 +596,7 @@
       "verify": "Doğrula",
       "verifyQueued": "Model denetimi sıraya alındı",
       "verifyFailed": "Model denetimi sıraya alınamadı.",
-      "verifyGatewayHint": "Uç noktanıza kısa bir araç çağırma testi uygular (birkaç bin token kullanır).",
+      "verifyGatewayHint": "Uç noktanıza bir araç çağırma testi uygular. Yukarıdaki maliyet notuna bakın.",
       "remove": "Modeli kaldır",
       "removeTitle": "Bu model kaldırılsın mı?",
       "removeMessage": "“{{model}}” bu bağlantıdan silinecek. Geçmiş kullanım ve maliyet kayıtları korunur. Daha sonra yeniden ekleyebilirsiniz.",
@@ -635,7 +636,7 @@
           "discovered": "uç nokta tarafından listelendi"
         },
         "windowObserved": "Bağlam penceresi: {{tokens}} token (uç nokta tarafından bildirildi, {{age}}).",
-        "observedStale": "Uç nokta en son {{tokens}} token bildirdi, {{age}}. Bu bildirim bir saatten eski veya uç noktanın önceki bir kurulumuna ait; bu yüzden artık hiçbir şeyi sınırlamıyor.",
+        "observedStale": "Uç nokta en son {{tokens}} token bildirdi, {{age}}. Uç noktanın sonraki bir kurulumu veya model listesi bu bildirimin yerini aldı; bu yüzden artık hiçbir şeyi sınırlamıyor.",
         "overrideLabel": "Bağlam penceresi geçersiz kılma (token)",
         "overrideHint": "Yalnızca kendi OpenAI uyumlu uç noktanızdaki modeller için. Uç noktanın listelediğini veya bildirdiğini kullanmak için boş bırakın. Yeni konuşmalar değişen değeri kullanır; açık olanlar, kullandıkları profil değişmedikçe mevcut sınırlarını korur.",
         "surfacesTitle": "Her özelliğin şu anda kullandığı",
@@ -1010,6 +1011,7 @@
     "noLogo": "Logo yok",
     "uploadImage": "Resim yükle",
     "imageHelp": "PNG, JPEG veya WebP, kodlamadan sonra en fazla 400 KB; büyük görseller 800 piksele küçültülür.",
+    "logoLowRes": "Bu logo {{width}} × {{height}} piksel. Raporlar, teklifler ve faturalar logoyu en fazla yaklaşık 64 mm (2,5 inç) genişliğinde yazdırır, bu nedenle baskıda bulanık görünür. Uzun kenarı en az 600 piksel olan bir sürüm yükleyin.",
     "invalidSavedLogo": "Kaydedilen logo verileri geçersiz. Kaldırın veya yenisini yükleyin.",
     "pasteUrl": "Veya bir resim URL'si yapıştırın",
     "customCss": "Özel CSS",
@@ -2943,7 +2945,8 @@
         "not_found": "bu aracının sahibinin görebildiği bir betik değil",
         "not_in_partner_baseline": "partner taban çizgisinde yok",
         "run_script_not_allowed": "\"Betik çalıştır\" bu aracı için izinli değil"
-      }
+      },
+      "circuitOpen": "Bu aracının devre kesicisi bu kuruluş için açık, bu yüzden çalıştırma başlatılmadı. Yeniden çalıştırmak için aracının satırından sıfırlayın."
     },
     "actions": {
       "add": "Yeni aracı",
@@ -3348,7 +3351,8 @@
           "turnCount": "Tur sayısı",
           "summary": "Özet",
           "computeCost": "Hesaplama",
-          "computeEstimated": "(tahmini)"
+          "computeEstimated": "(tahmini)",
+          "scope": "Kapsam"
         },
         "flags": {
           "budgetExceeded": "Bütçe aşıldı",
@@ -3434,6 +3438,24 @@
           "partialNote": "Gözetimsiz politika yetkilendirmesi devre dışıyken kısmi muhasebeleştirme yapılır — bu, gerçek maruziyeti olduğundan az gösterebilir.",
           "unavailable": "Bu çalıştırmanın organizasyonu için etkin bir aracı politikası yok.",
           "loading": "Bütçe yükleniyor…"
+        },
+        "scope": {
+          "org_one": "Tüm kuruluş (başlatma anında {{count}} cihaz)",
+          "org_other": "Tüm kuruluş (başlatma anında {{count}} cihaz)",
+          "site_one": "{{name}} sitesi (başlatma anında {{count}} cihaz)",
+          "site_other": "{{name}} sitesi (başlatma anında {{count}} cihaz)",
+          "siteUnnamed_one": "Tek bir site (başlatma anında {{count}} cihaz)",
+          "siteUnnamed_other": "Tek bir site (başlatma anında {{count}} cihaz)",
+          "devices_one": "{{count}} seçili cihaz",
+          "devices_other": "{{count}} seçili cihaz"
+        },
+        "chain": {
+          "title": "Bu inceleme",
+          "description": "Her adım önceki bir adımdan devam etti ve önceki adımların ürettiği dosyaları kullanabildi.",
+          "step": "Adım {{step}}",
+          "current": "Bu çalıştırma",
+          "open": "Çalıştırmayı aç",
+          "noGoal": "Kayıtlı hedef yok"
         }
       },
       "triage": {
@@ -5098,6 +5120,27 @@
           "hint": "Bu ajanın tüm çalışmaları için günlük toplam harcama limiti."
         }
       }
+    },
+    "circuit": {
+      "badge": "Devre kesici açık",
+      "openedSince": "{{org}} içinde {{at}} tarihinden beri duraklatıldı.",
+      "opened": "{{org}} içinde duraklatıldı.",
+      "reason": "Neden: {{reason}}",
+      "reset": "Sıfırla",
+      "dialog": {
+        "title": "Devre kesici sıfırlansın mı?",
+        "message": "{{agent}}, {{org}} içinde yeniden çalışacak. Hataya yol açan sorun giderilmezse aynı sayıda hatadan sonra yeniden duraklar.",
+        "reasonLabel": "Neden (denetim günlüğüne kaydedilir)",
+        "reasonPlaceholder": "Örneğin: model ağ geçidi yeniden çalışıyor",
+        "confirm": "Devre kesiciyi sıfırla"
+      },
+      "toasts": {
+        "reset": "Devre kesici sıfırlandı. Aracı yeniden çalışabilir.",
+        "resetFailed": "Devre kesici sıfırlanamadı."
+      },
+      "errors": {
+        "mfaRequired": "Devre kesiciyi sıfırlamak için iki faktörlü kimlik doğrulamayla açılmış bir oturum gerekir. İkinci faktörünüzle yeniden oturum açın."
+      }
     }
   },
   "apiKeyForm": {
@@ -5229,7 +5272,7 @@
     "deviceRevoked": "Cihaz iptal edildi",
     "deviceRenamed": "Cihaz yeniden adlandırıldı",
     "approvalSecurity": "Onay güvenliği",
-    "theseDevicesCanConfirmHighRiskApprovalsPrivilegedAccessA": "Bu cihazlar, yüksek riskli onayları (ayrıcalıklı erişim, yapay zeka eylemleri) biyometrik bir yöntemle doğrulayabilir. Breeze mobil uygulamasında oturum açtığınızda telefonunuz kendisini otomatik olarak kaydeder; bu tarayıcıyı Windows Hello veya Touch ID ile de kaydedebilirsiniz. Bunların hepsi isteğe bağlıdır; onaylar bu olmadan da çalışmaya devam eder.",
+    "theseDevicesCanConfirmHighRiskApprovalsPrivilegedAccessA": "Bu cihazlar, yüksek riskli onayları (ayrıcalıklı erişim, yapay zeka eylemleri) biyometrik bir yöntemle doğrulayabilir. Breeze mobil uygulamasında oturum açtığınızda telefonunuz kendisini otomatik olarak kaydeder; bu tarayıcıyı Windows Hello veya Touch ID ile de kaydedebilirsiniz. Ortağınızın onay ilkesi bunu kapatmadıkça, yüksek veya kritik riskli bir isteği onaylamak için bu cihazlardan biri gerekir. Diğer onaylar bunlar olmadan da çalışır.",
     "loadingApproverDevices": "Onaylayıcı cihazlar yükleniyor…",
     "tryAgain": "Tekrar deneyin",
     "noApproverDevicesRegisteredYetSignInToTheBreezeMobileApp": "Henüz kayıtlı onaylayıcı cihaz yok. Telefonunuzdaki Breeze mobil uygulamasında oturum açın; uygulama burada otomatik olarak görünür veya biyometri ile onaylamak için bu tarayıcıyı aşağıdan kaydedin.",
@@ -5266,14 +5309,19 @@
     "useYourPasskeyOrAuthenticatorCodeInstead": "Bunun yerine şifrenizi veya kimlik doğrulama kodunuzu kullanın; seçeneklerinizi güncellemek için sayfayı yeniden yükleyin.",
     "pendingActivatesOnFirstApproval": "Beklemede — ilk onayda etkinleştirilir",
     "sessionExpiredReloadAndTryAgain": "Oturumun süresi doldu — sayfayı yeniden yükleyin ve tekrar deneyin.",
-    "registrationCancelled": "Kayıt iptal edildi."
+    "registrationCancelled": "Kayıt iptal edildi.",
+    "ssoVerificationExpired": "Kimlik sağlayıcısı doğrulamanızın süresi doldu veya zaten kullanıldı. Bu cihazı kaydetmek için yeniden doğrulayın.",
+    "signInOptionsChanged": "Oturum açma seçenekleriniz değişti. Sayfayı yeniden yükleyip tekrar deneyin."
   },
   "stepUpPrompt": {
     "youWillConfirmWithYourPasskey": "Kayıt olurken şifrenizle (Touch ID / Windows Hello) onaylayacaksınız.",
     "authenticatorCode": "Kimlik doğrulayıcı kodu",
     "confirmYourPassword": "Şifrenizi doğrulayın",
     "switchToAuthenticatorCode": "Bunun yerine kimlik doğrulama uygulamasını kullanın",
-    "usePasskeyInstead": "Bunun yerine geçiş anahtarınızı kullanın"
+    "usePasskeyInstead": "Bunun yerine geçiş anahtarınızı kullanın",
+    "ssoVerifyFirst": "Bu hesap kimlik sağlayıcınız üzerinden oturum açar ve parolası yoktur. Önce sağlayıcınızla doğrulayın, ardından bu cihazı kaydedin.",
+    "ssoVerifyButton": "Kimlik sağlayıcınızla doğrulayın",
+    "ssoVerified": "Kimlik doğrulandı. Bu cihazı 5 dakika içinde kaydedin."
   },
   "cannedResponsesCard": {
     "cannedResponses": "Hazır yanıtlar",
@@ -5532,7 +5580,12 @@
     "networkError": "Ağ hatası",
     "networkErrorDuringRevoke": "İptal sırasında ağ hatası",
     "revoking": "İptal ediliyor…",
-    "revoke": "İptal Et"
+    "revoke": "İptal Et",
+    "toolListFull": "Araç listesi: Tam",
+    "toolListProgressive": "Araç listesi: Aşamalı",
+    "toolListDefault": "Araç listesi: dağıtım varsayılanı",
+    "toolListMixed": "Araç listesi: bağlantıya göre değişir",
+    "toolListHint": "Bunu her kişi kendi bağlantısı için Hesap → Bağlı uygulamalar altında ayarlar."
   },
   "mFASettings": {
     "saveRecoveryCodesDescription": "Bu kodları güvenli bir yerde saklayın. Her kod bir kez kullanılabilir. Kodlar tekrar gösterilemez.",
@@ -5880,7 +5933,8 @@
   "settingsSectionNav": {
     "settingsSection": "Ayarlar bölümü",
     "settingsSections": "Ayarlar bölümleri",
-    "unsavedChanges": "{{label}} (kaydedilmemiş değişiklikler)"
+    "unsavedChanges": "{{label}} (kaydedilmemiş değişiklikler)",
+    "withStatus": "{{name}}, {{status}}"
   },
   "ssoProviderForm": {
     "providerNameIsRequired": "Sağlayıcı adı gerekli",
@@ -8045,7 +8099,18 @@
     "saved": "Betik yazımı ayarları kaydedildi.",
     "saveFailed": "Bu ayarlar kaydedilemedi.",
     "loading": "Yükleniyor…",
-    "loadFailed": "Betik yazımı ayarları yüklenemedi."
+    "loadFailed": "Betik yazımı ayarları yüklenemedi.",
+    "mcpCeiling": {
+      "title": "Gözetimsiz MCP betik çalıştırmaları",
+      "description": "MCP_UNATTENDED_TIER3_PRINCIPALS listesindeki bir MCP sorumlusunun, yapay zekâ tarafından önerilen bir betiği insan onayı olmadan çalıştırabileceği en yüksek incelenmiş risk; en fazla Orta. Çalıştırma ayrıca cihazın kuruluşu için gözetimsiz betik hattının kurallarını karşılamalıdır: katılım, izin verilen etki sınıfları, korunan kaynaklar, devre kesici ve saatlik sınır. Sınırın üzerinde her çalıştırma onay gerektirir.",
+      "label": "Şu düzeye kadar onaysız çalıştır",
+      "options": {
+        "none": "Asla (her zaman onay iste)",
+        "low": "Düşük",
+        "medium": "Orta"
+      },
+      "stepUpBody": "Bu sınırı yükseltmek yeni bir güvenlik denetimi gerektirir. Onaylayın, ardından yeniden Kaydet'i seçin."
+    }
   },
   "ticketingHubPage": {
     "heading": "Bilet Ayarları",
@@ -8289,6 +8354,10 @@
     "heading": "Plan ve özellikler",
     "description": "Planınızın içerdikleri. Kilitli özellikler görünür kalır; böylece bir yükseltmenin neler kattığını görebilirsiniz.",
     "currentPlan": "Mevcut plan",
+    "changePlan": "Planı değiştir",
+    "enrollmentPaused": "Yeni cihaz kaydı duraklatıldı: {{limit}} cihazın {{active}} tanesi kullanımda.",
+    "enrollmentPausedNoCounts": "Hesabınız cihaz sınırına ulaştığı için yeni cihaz kaydı duraklatıldı.",
+    "enrollmentPausedChangePlan": "Daha fazla eklemek için planınızı değiştirin.",
     "plans": {
       "free": "Ücretsiz",
       "starter": "Starter",
@@ -8524,6 +8593,7 @@
     "pickUser": "Bir teknisyen seçin",
     "pickPrompt": "Belleği görmek için yukarıdan seçim yapın.",
     "showContent": "İçeriği göster",
+    "subjectFallback": "Kalıcı talimat",
     "hideContent": "İçeriği gizle",
     "conversationUnavailable": "Bu konuşma artık kullanılamıyor.",
     "usersLoadFailed": "Teknisyenler yüklenemedi."
@@ -8814,5 +8884,169 @@
     },
     "refreshFailed": "Erişim istekleri yenilenemedi; bu liste güncel olmayabilir.",
     "more": "İlk {{count}} istek gösteriliyor. Kalanları görmek için bunlar hakkında karar verin."
+  },
+  "portalDirectory": {
+    "title": "Dizin üzerinden hesap kaldırma",
+    "descriptionMicrosoft": "Müşteriniz Microsoft Entra'da birini devre dışı bıraktığında veya sildiğinde, o kişinin Microsoft ile oturum açması burada kapatılır. Yalnızca eksiksiz dizin okumaları dikkate alınır.",
+    "descriptionGoogle": "Müşteriniz Google Workspace'te birini askıya aldığında veya sildiğinde, o kişinin Google ile oturum açması burada kapatılır. Yalnızca eksiksiz dizin okumaları dikkate alınır.",
+    "descriptionBoth": "Müşteriniz Microsoft Entra veya Google Workspace'te birini devre dışı bıraktığında, askıya aldığında veya sildiğinde, o kişinin dizin üzerinden oturum açması burada kapatılır. Yalnızca eksiksiz dizin okumaları dikkate alınır.",
+    "loading": "Dizin üzerinden hesap kaldırma yükleniyor…",
+    "empty": "Dizin tarafından işaretlenen kimse yok.",
+    "mode": {
+      "report": "Yalnızca rapor: henüz kimse otomatik olarak devre dışı bırakılmıyor. Aşağıdaki liste, neyin olacağını gösterir.",
+      "enforce": "Açık: dizinin devre dışı bıraktığı veya kaldırdığı kişiler dizin üzerinden oturum açma yetkisini kaybeder. Her dizinin ilk toplu işlemi kararınızı bekler."
+    },
+    "sources": {
+      "entra": "Microsoft",
+      "google": "Google"
+    },
+    "source": {
+      "never": "Henüz dizin okunmadı.",
+      "lastRead": "Son okuma {{when}}",
+      "evaluated_one": "Eksiksiz okundu: dizinde {{count}} kişi.",
+      "evaluated_other": "Eksiksiz okundu: dizinde {{count}} kişi.",
+      "suspectShrink": "Dizin önceki okumadan bu yana keskin biçimde küçüldü, bu nedenle hiçbir şey değiştirilmedi. Önce ikinci bir okumanın bunu doğrulaması gerekir.",
+      "nothingChanged": "Hiçbir şey değişmedi.",
+      "tenantLink": "Microsoft kiracınızı doğrulayın"
+    },
+    "runReasons": {
+      "tenant_not_proven": "Bu organizasyonun Microsoft kiracısı doğrulanmadı.",
+      "tenant_mismatch": "Microsoft 365 bağlantısı, bu organizasyon için doğrulanandan farklı bir kiracıyı okuyor.",
+      "connection_inactive": "Dizin bağlantısı etkin değil.",
+      "org_inactive": "Bu organizasyon veya iş ortağı etkin değil.",
+      "sync_incomplete": "Son dizin okuması eksikti, bu nedenle hiçbir şey değiştirilmedi.",
+      "directory_too_large": "Bu dizin eşitleme sınırından büyük; hesap kaldırma kullanılamıyor. Kullanıma sunulduğunda bunun yerine SCIM sağlamayı kullanın.",
+      "scope_missing": "Google bağlantısının alan genelindeki yetki devrinde admin.directory.user kapsamı eksik.",
+      "access_denied": "Google dizine erişimi reddetti.",
+      "unavailable": "Dizine ulaşılamadı.",
+      "connection_invalid": "Google bağlantısının kimlik bilgileri kullanılamadı.",
+      "admin_not_admin": "Google bağlantısının yönetici hesabı artık etkin bir yönetici değil.",
+      "mixed_customer": "Google listesi başka bir Workspace'in kullanıcılarını karıştırdı.",
+      "malformed": "Dizin, okunamayan kullanıcılar döndürdü.",
+      "unknown": "Okuma kullanılmadı."
+    },
+    "holdReasons": {
+      "first_enforcement": "bu dizin için ilk kez",
+      "threshold": "her zamankinden fazla kişi"
+    },
+    "held": {
+      "summary_one": "{{source}}: {{count}} kişi kararınızı bekliyor.",
+      "summary_other": "{{source}}: {{count}} kişi kararınızı bekliyor.",
+      "because": "Bekletildi: {{reason}}.",
+      "apply": "Uygula",
+      "dismiss": "Yoksay"
+    },
+    "confirm": {
+      "applyTitle": "Bu oturum açma yetkileri kapatılsın mı?",
+      "applyMessage_one": "Bu işlem {{count}} kişinin dizin üzerinden oturum açmasını kapatır ve başka bir oturum açma yolu yoksa hesabını devre dışı bırakır. Bekletildi: {{reason}}. Her kişiyi kullanıcı listesinden geri yükleyebilirsiniz.",
+      "applyMessage_other": "Bu işlem {{count}} kişinin dizin üzerinden oturum açmasını kapatır ve başka bir oturum açma yolu olmayan her hesabı devre dışı bırakır. Bekletildi: {{reason}}. Her kişiyi kullanıcı listesinden geri yükleyebilirsiniz.",
+      "dismissTitle": "Bu toplu işlem yoksayılsın mı?",
+      "dismissMessage_one": "Hiç kimse değişmez. {{count}} kişi, daha yeni bir dizin okuması etkin olduğunu gösterene kadar muaf kalır. Bekletildi: {{reason}}.",
+      "dismissMessage_other": "Hiç kimse değişmez. {{count}} kişi, daha yeni bir dizin okuması etkin olduklarını gösterene kadar muaf kalır. Bekletildi: {{reason}}."
+    },
+    "columns": {
+      "person": "Kişi",
+      "provider": "Dizin",
+      "reason": "Dizinin bildirdiği",
+      "effect": "Etki"
+    },
+    "actionReasons": {
+      "account_disabled": "Dizinde devre dışı bırakıldı",
+      "absent": "Dizinden kaldırıldı",
+      "suspended": "Dizinde askıya alındı",
+      "archived": "Dizinde arşivlendi"
+    },
+    "effects": {
+      "identity_and_account": "Hesabı devre dışı bırakır",
+      "identityEntra": "Yalnızca Microsoft ile oturum açmayı kapatır",
+      "identityGoogle": "Yalnızca Google ile oturum açmayı kapatır"
+    },
+    "tags": {
+      "keepsPassword": "Şifreyle erişim korunur",
+      "rearmed": "Ekibiniz tarafından geri yüklendi veya yoksayıldı; dizin bu kişiyi hâlâ devre dışı olarak bildiriyor"
+    },
+    "blockers": {
+      "entra_directory": "Microsoft dizini",
+      "google_directory": "Google dizini",
+      "scim": "SCIM sağlama",
+      "msp": "ekibiniz",
+      "unknown": "başka bir kaynak"
+    },
+    "users": {
+      "disabledEntra": "Microsoft ile oturum açma şu tarafından devre dışı bırakıldı: {{blockers}}",
+      "disabledGoogle": "Google ile oturum açma şu tarafından devre dışı bırakıldı: {{blockers}}",
+      "restore": "Geri yükle",
+      "remove": "Oturum açmayı kaldır",
+      "disabledBy": {
+        "msp": "Ekibiniz tarafından devre dışı bırakıldı",
+        "directory": "Dizin tarafından devre dışı bırakıldı",
+        "scim": "SCIM sağlama tarafından devre dışı bırakıldı"
+      }
+    },
+    "restore": {
+      "title": "Bu oturum açma yöntemi geri yüklensin mi?",
+      "message": "{{email}} için {{provider}} ile oturum açmayı yeniden açar ve üzerindeki tüm engelleri kaldırır: {{blockers}}.",
+      "rearmNote": "Daha yeni bir dizin okuması bu kişinin etkin olduğunu gösterene kadar dizin bunu tekrar kapatmaz.",
+      "reactivate": "Hesabı da yeniden etkinleştir",
+      "confirmMsp": "Ekibiniz bu hesabı devre dışı bırakmıştı. Yeniden etkinleştirmek istiyorum."
+    },
+    "remove": {
+      "title": "Bu oturum açma yöntemi kaldırılsın mı?",
+      "message": "{{email}} için devre dışı bırakılmış {{provider}} ile oturum açmayı kaldırır. Kişi dizinde silinip yeniden oluşturulduysa bunu kullanın. Tek oturum açma yöntemiyse hesabı yeniden etkinleştirin ve davet gönderin."
+    },
+    "toasts": {
+      "applying": "Toplu işlem uygulanıyor. Değişiklikler birazdan burada görünecek.",
+      "dismissed": "Toplu işlem yoksayıldı",
+      "restored": "Oturum açma yöntemi geri yüklendi",
+      "removed": "Oturum açma yöntemi kaldırıldı"
+    },
+    "errors": {
+      "load": "Dizin üzerinden hesap kaldırma yüklenemedi.",
+      "decide": "Kararınız kaydedilemedi.",
+      "stale": "Bu toplu işlem siz açtıktan sonra değişti. Yenilenen listeyi inceleyip tekrar deneyin.",
+      "notHeld": "Bu toplu işlem artık bir karar beklemiyor.",
+      "enforcementOff": "Hesap kaldırma bu sunucuda yalnızca rapor modunda, bu yüzden uygulanacak bir şey yok."
+    }
+  },
+  "portalScim": {
+    "title": "Microsoft Entra sağlama (SCIM)",
+    "description": "Müşterinin Entra kiracısının, Breeze Portal uygulamasına atanan kişiler için portal hesapları oluşturmasına ve ayrıldıklarında bunları devre dışı bırakmasına izin verin.",
+    "loading": "Sağlama yükleniyor…",
+    "retry": "Tekrar dene",
+    "refreshFailed": "Yenilenemedi. Gördükleriniz güncel olmayabilir.",
+    "needsTenant": "Sağlamayı kurmadan önce yukarıda bu kuruluşun Microsoft kiracısını kanıtlayın.",
+    "tenantUrl": "Kiracı URL'si",
+    "noBaseUrl": "API'nin genel adresi yapılandırılmadığı için Kiracı URL'si gösterilemiyor. Yöneticinizden PUBLIC_API_URL değerini ayarlamasını isteyin.",
+    "counts": "{{provisioned}} sağlandı · {{deactivated}} dizin tarafından devre dışı bırakıldı",
+    "secretOnce": "Bu token'ı şimdi kopyalayın ve Entra uygulamasındaki Gizli Belirteç alanına yapıştırın. Bir daha gösterilmeyecek.",
+    "secretToken": "Gizli Belirteç",
+    "secretDone": "Kopyaladım",
+    "lastUsed": "Son kullanım {{date}}",
+    "neverUsed": "Henüz kullanılmadı",
+    "notWorking": "Çalışmıyor: bu kuruluşun kanıtlanmış kiracısı değişti",
+    "revoke": "İptal Et",
+    "label": "Token adı",
+    "create": "Sağlama token'ı oluştur",
+    "createSubmit": "Oluştur",
+    "cancel": "İptal",
+    "copy": "Kopyala",
+    "copied": "Kopyalandı",
+    "copyFailed": "Panoya kopyalanamadı.",
+    "revokeConfirm": {
+      "title": "Bu sağlama token'ı iptal edilsin mi?",
+      "message": "Entra, \"{{label}}\" ile sağlamayı hemen durdurur. Daha önce sağlanan kişiler hesaplarını korur."
+    },
+    "toasts": {
+      "created": "Sağlama token'ı oluşturuldu.",
+      "revoked": "Sağlama token'ı iptal edildi."
+    },
+    "errors": {
+      "load": "Sağlama yüklenemedi.",
+      "create": "Sağlama token'ı oluşturulamadı.",
+      "revoke": "Sağlama token'ı iptal edilemedi.",
+      "tenantNotProven": "Sağlama token'ı oluşturmadan önce bu kuruluşun Microsoft kiracısını kanıtlayın.",
+      "limit": "Bu kuruluşta zaten iki etkin sağlama token'ı var. Önce birini iptal edin.",
+      "notFound": "Bu sağlama token'ı artık yok."
+    }
   }
 }

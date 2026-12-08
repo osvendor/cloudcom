@@ -1492,6 +1492,37 @@ describe('agent commands routes', () => {
     expect(JSON.stringify(handlerArg)).not.toContain('BEGIN PRIVATE KEY');
   });
 
+  // #11813: a verification the agent failed without starting it carries why
+  // in errorCode; the verification row persists it as its reasonCode.
+  it('hands a failed verification result its errorCode', async () => {
+    const { processBackupVerificationResult } = await import('../backup/verificationService');
+    selectMock.mockReturnValueOnce(
+      chainMock([
+        { id: commandId, deviceId: 'device-1', type: 'backup_verify', status: 'sent', targetRole: 'agent' },
+      ])
+    );
+    updateMock.mockReturnValueOnce(chainMock([{ id: 'cmd-1' }]));
+
+    const res = await app.request(`/agents/${agentId}/commands/${commandId}/result`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        commandId,
+        status: 'failed',
+        exitCode: 1,
+        error: 'verification was not started',
+        errorCode: 'verification_queue_expired',
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(processBackupVerificationResult).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(processBackupVerificationResult).mock.calls[0]![1]).toMatchObject({
+      status: 'failed',
+      errorCode: 'verification_queue_expired',
+    });
+  });
+
   // BREEZE-X: the REST twin of the WS terminal compare-and-set used to return
   // {success:true} on 0 rows with no signal at all, so a cross-transport race
   // could not be confirmed from the WS side alone. It now reports with its own
@@ -1744,6 +1775,25 @@ describe('POST /agents/:id/commands/:commandId/result — drain narrowing (#3986
     await expect(res.json()).resolves.toEqual({ error: 'drain_restricted' });
     // The real assertion: nothing was written to deployment_results.
     expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it('answers a rowless (non-UUID) result from its id alone, without parsing the body (#11464)', async () => {
+    // Older agents POST every Network Proxy http_request result here; the
+    // route must not spend a JSON parse + schema validation on a no-op.
+    const proxyId = `http-req-${deploymentUuid}-${deviceUuid}`;
+    const notJson = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{not json' };
+    const ok = await buildApp({ drain: 'none', deviceId: deviceUuid })
+      .request(`/agents/${agentId}/commands/${proxyId}/result`, notJson);
+    expect(ok.status).toBe(200);
+    await expect(ok.json()).resolves.toEqual({ success: true });
+    const drained = await buildApp({ drain: 'device', deviceId: deviceUuid })
+      .request(`/agents/${agentId}/commands/${proxyId}/result`, notJson);
+    expect(drained.status).toBe(403);
+    await expect(drained.json()).resolves.toEqual({ error: 'drain_restricted' });
+    // A persisted (UUID) command id still gets its body validated.
+    const persisted = await buildApp({ drain: 'none', deviceId: deviceUuid })
+      .request(`/agents/${agentId}/commands/${deploymentUuid}/result`, notJson);
+    expect(persisted.status).toBe(400);
   });
 
   it('ignores retired software-install command IDs when not draining', async () => {

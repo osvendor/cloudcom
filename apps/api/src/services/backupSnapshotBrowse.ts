@@ -1,10 +1,11 @@
-import { and, asc, eq, gt, sql } from 'drizzle-orm';
+import { and, asc, gt, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { lockTimeoutWasChanged, tightenStatementTimeout } from '../db/lockTimeout';
 import { pgErrorCode } from '../utils/pgErrors';
-import { backupSnapshotFiles, backupSnapshots } from '../db/schema/backup';
+import { backupSnapshots } from '../db/schema/backup';
 import { backupSnapshotAttestations } from '../db/schema/backupSnapshotAttestations';
 import { readableIndexCondition } from './backupRestoreIntegrity';
+import { disableJitForIndexReads, snapshotIndexEntries, type SnapshotIndexEntries } from './backupSnapshotIndexEntries';
 import { createSelectionResolver, normalizeSnapshotPath, type SelectedSnapshotPathsResolution } from './backupSelectedPaths';
 import type { SnapshotEntryKind } from './backupSnapshotEntryKind';
 
@@ -57,6 +58,10 @@ async function withStatementTimeout<T>(boundMs: number, query: (tx: Executor) =>
   try {
     return await db.transaction(async (tx) => {
       const priorMs = await tightenStatementTimeout(tx, boundMs);
+      // Every query run here reads the file index, so JIT goes off
+      // (disableJitForIndexReads). Unlike statement_timeout it is not put
+      // back: a released savepoint keeps it for the rest of the request.
+      await disableJitForIndexReads(tx);
       const result = await query(tx);
       if (lockTimeoutWasChanged(priorMs, boundMs)) {
         await tx.execute(sql`SELECT set_config('statement_timeout', ${`${priorMs}ms`}, true)`);
@@ -167,8 +172,8 @@ function snapshotIndexIsReadable(snapshotDbId: string) {
  * statistics say: right after a bulk publish they still claim one row, and the
  * planner would otherwise read and sort the whole snapshot for the first page.
  */
-function afterSourcePath(after: string | null) {
-  return gt(backupSnapshotFiles.sourcePath, after ?? '');
+function afterSourcePath(entries: SnapshotIndexEntries, after: string | null) {
+  return gt(entries.sourcePath, after ?? '');
 }
 
 /**
@@ -181,15 +186,15 @@ function afterSourcePath(after: string | null) {
  * unexecuted, so a test can EXPLAIN this exact statement.
  */
 export function readableSourcePathPageQuery(snapshotDbId: string, after: string | null, executor: Executor = db) {
+  const entries = snapshotIndexEntries(snapshotDbId);
   return executor
-    .select({ sourcePath: backupSnapshotFiles.sourcePath, kind: backupSnapshotFiles.kind })
-    .from(backupSnapshotFiles)
+    .select({ sourcePath: entries.sourcePath, kind: entries.kind })
+    .from(entries)
     .where(and(
-      eq(backupSnapshotFiles.snapshotDbId, snapshotDbId),
       snapshotIndexIsReadable(snapshotDbId),
-      afterSourcePath(after),
+      afterSourcePath(entries, after),
     ))
-    .orderBy(asc(backupSnapshotFiles.sourcePath))
+    .orderBy(asc(entries.sourcePath))
     .limit(SELECTION_PAGE_SIZE);
 }
 
@@ -201,6 +206,37 @@ export type SelectionWalkOptions = {
   /** Test seam: each page statement's timeout instead of BROWSE_STATEMENT_TIMEOUT_MS. */
   statementTimeoutMs?: number;
 };
+
+/**
+ * Runs one selection page's statement (readableSourcePathPageQuery) in its own
+ * savepoint (withStatementTimeout: the page's timeout, JIT off) with sorts
+ * disabled, so its plan is the merge of the two ordered index ranges, and puts
+ * the request's enable_sort back after a page that succeeded. A page that
+ * fails rolls the savepoint back, and the setting with it: no restore runs in
+ * an aborted transaction, where it would hide the page's own error.
+ *
+ * Why (#12741): the read layer's checkpoint id is only known at run time, so
+ * the planner estimates a checkpoint's entries as the table's rows over its
+ * distinct checkpoints. Among many small checkpoints a large one looks tiny,
+ * and for keyset positions near its end the planner then read the rest of
+ * the checkpoint and top-N sorted it: measured with a 1,000,000-entry
+ * checkpoint among 3,000 of 20 entries on Postgres 16, 178,200 rows and 1.2
+ * to 1.9 s for such pages, and the walk passed its 30 s deadline. Every leg
+ * has an index in source_path order, so with sorts disabled the ordered path
+ * is always available (pinned by backupSnapshotIndexSkewedPlans.integration.test.ts).
+ * Exported so that test can EXPLAIN a page under exactly these settings.
+ */
+export async function withSelectionPagePlan<T>(boundMs: number, read: (tx: Executor) => Promise<T>): Promise<T> {
+  return withStatementTimeout(boundMs, async (tx) => {
+    const [setting] = (await tx.execute(sql`
+      SELECT current_setting('enable_sort') AS prior, set_config('enable_sort', 'off', true) AS applied
+    `)) as unknown as Array<{ prior: string }>;
+    if (!setting) throw new Error('withSelectionPagePlan: reading enable_sort returned no row');
+    const result = await read(tx);
+    await tx.execute(sql`SELECT set_config('enable_sort', ${setting.prior}, true)`);
+    return result;
+  });
+}
 
 /**
  * The readable rows in keyset pages. Each page is one statement under its own
@@ -219,7 +255,7 @@ async function* readableSourcePaths(
     const remaining = endsAt - Date.now();
     if (remaining <= 0) throw new IndexQueryTimeoutError();
     const cursor = after;
-    const page: ReadableSourcePath[] = await withStatementTimeout(
+    const page: ReadableSourcePath[] = await withSelectionPagePlan(
       Math.max(1, Math.min(pageTimeoutMs, remaining)),
       (tx) => readableSourcePathPageQuery(snapshotDbId, cursor, tx),
     );
@@ -295,13 +331,12 @@ export async function listSnapshotDirectory(params: {
     WITH n AS (
       SELECT source_path, size, modified_at, kind,
         regexp_replace(regexp_replace(replace(source_path, E'\\\\', '/'), '/{2,}', '/', 'g'), '^/+', '') AS np
-      FROM backup_snapshot_files
-      WHERE snapshot_db_id = ${snapshotDbId}
-        AND EXISTS (
-          SELECT 1 FROM ${backupSnapshots}
-          LEFT JOIN ${backupSnapshotAttestations} ON ${backupSnapshotAttestations.snapshotDbId} = ${backupSnapshots.id}
-          WHERE ${backupSnapshots.id} = ${snapshotDbId} AND ${readableIndexCondition()}
-        )
+      FROM ${snapshotIndexEntries(snapshotDbId)}
+      WHERE EXISTS (
+        SELECT 1 FROM ${backupSnapshots}
+        LEFT JOIN ${backupSnapshotAttestations} ON ${backupSnapshotAttestations.snapshotDbId} = ${backupSnapshots.id}
+        WHERE ${backupSnapshots.id} = ${snapshotDbId} AND ${readableIndexCondition()}
+      )
     ),
     r AS (
       SELECT source_path, size, modified_at, kind,
@@ -366,26 +401,26 @@ export async function searchSnapshotFiles(params: {
   statementTimeoutMs?: number;
 }): Promise<BrowsePage> {
   const { snapshotDbId, query, limit, after } = params;
-  const rows = await withStatementTimeout(params.statementTimeoutMs ?? SEARCH_STATEMENT_TIMEOUT_MS, (tx) =>
-    tx
+  const rows = await withStatementTimeout(params.statementTimeoutMs ?? SEARCH_STATEMENT_TIMEOUT_MS, (tx) => {
+    const entries = snapshotIndexEntries(snapshotDbId);
+    return tx
       .select({
-        sourcePath: backupSnapshotFiles.sourcePath,
-        size: backupSnapshotFiles.size,
-        modifiedAt: backupSnapshotFiles.modifiedAt,
-        kind: backupSnapshotFiles.kind,
+        sourcePath: entries.sourcePath,
+        size: entries.size,
+        modifiedAt: entries.modifiedAt,
+        kind: entries.kind,
       })
-      .from(backupSnapshotFiles)
+      .from(entries)
       .where(and(
-        eq(backupSnapshotFiles.snapshotDbId, snapshotDbId),
         snapshotIndexIsReadable(snapshotDbId),
         // Compared as the browser shows paths (forward slashes), so a Windows path
         // is found whichever separator was typed. chr(92) is a backslash.
-        sql`position(lower(${normalizeSnapshotPath(query)}::text) in lower(replace(${backupSnapshotFiles.sourcePath}, chr(92), '/'))) > 0`,
-        afterSourcePath(after),
+        sql`position(lower(${normalizeSnapshotPath(query)}::text) in lower(replace(${entries.sourcePath}, chr(92), '/'))) > 0`,
+        afterSourcePath(entries, after),
       ))
-      .orderBy(asc(backupSnapshotFiles.sourcePath))
-      .limit(limit + 1),
-  );
+      .orderBy(asc(entries.sourcePath))
+      .limit(limit + 1);
+  });
 
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;

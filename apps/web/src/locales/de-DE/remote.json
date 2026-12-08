@@ -62,7 +62,7 @@
     "launcherSkip": {
       "configError": "Das vom Partner konfigurierte Remote-Tool konnte nicht aufgelöst werden (Konfigurationsfehler). Es wird auf den integrierten Remote-Desktop zurückgegriffen.",
       "emptyUrlTemplate": "Für das vom Partner konfigurierte Remote-Tool ist keine URL-Vorlage festgelegt. Es wird auf den integrierten Remote-Desktop zurückgegriffen.",
-      "missingIdentifier": "Diesem Gerät fehlt die gerätespezifische Kennung, die das vom Partner konfigurierte Remote-Tool benötigt (z. B. die RustDesk-Peer-ID). Zurückgreifen auf den integrierten Remote-Desktop. Legen Sie die Kennung unter Geräteeinstellungen → Benutzerdefinierte Felder fest.",
+      "missingIdentifier": "Diesem Gerät fehlt die gerätespezifische Kennung, die das vom Partner konfigurierte Remote-Tool benötigt (z. B. die RustDesk-Peer-ID). Zurückgreifen auf den integrierten Remote-Desktop. Legen Sie die Kennung unter im Tab „Details“ des Geräts → Benutzerdefinierte Felder fest.",
       "providerDisabled": "Das vom Partner konfigurierte Remote-Tool für dieses Gerät ist derzeit deaktiviert. Zurückgreifen auf den integrierten Remote-Desktop."
     },
     "launching": "Start...",
@@ -245,6 +245,7 @@
     "unverifiedHint": "Das Gerät hat nicht rechtzeitig geantwortet – aktualisieren Sie zur Überprüfung"
   },
   "fileManager": {
+    "absolutePathHint": "Absoluten Ordnerpfad eingeben",
     "activeCount": "{{count}} aktiv",
     "activity": "Aktivität",
     "cancelled": "Abgesagt",
@@ -270,6 +271,7 @@
       "upload": "Hochladen fehlgeschlagen",
       "uploadTimeout": "Zeitüberschreitung beim Hochladen nach 2 Minuten. Möglicherweise wird die Datei noch auf das Gerät geschrieben – aktualisieren Sie sie zur Überprüfung."
     },
+    "folderPath": "Ordnerpfad",
     "freeOf": "{{free}} frei von {{total}}",
     "goUp": "Übergeordneten Ordner öffnen",
     "home": "Zuhause",
@@ -284,6 +286,7 @@
       "invalidName": "Ordnernamen dürfen keine Pfadtrennzeichen oder vom Dateisystem dieses Geräts nicht erlaubte Zeichen enthalten.",
       "nameExists": "Hier gibt es bereits eine Datei oder einen Ordner mit diesem Namen."
     },
+    "openFolder": "Ordner öffnen",
     "selectedCount": "Ausgewählte Anzahl",
     "size": "Größe",
     "title": "Dateimanager",
@@ -488,6 +491,7 @@
       "connection": "Verbindungsfehler",
       "createSession": "Sitzung konnte nicht erstellt werden",
       "createTicket": "Verbindungsticket konnte nicht erstellt werden",
+      "endSession": "Sitzung konnte nicht beendet werden",
       "failed": "Verbindung fehlgeschlagen",
       "initialize": "Initialisierung fehlgeschlagen",
       "invalidTicket": "Ungültige Antwort für Verbindungsticket",
@@ -703,7 +707,6 @@
       "disconnected": "Nicht verbunden",
       "failed": "Fehlgeschlagen",
       "pending": "Ausstehend",
-      "endedByUser": "Vom Benutzer beendet",
       "teardownPending": "Wird beendet (Gerät bestätigt noch)"
     },
     "subtitle": "Überwachungsprotokoll für den Fernzugriff",
@@ -715,7 +718,22 @@
       "terminal": "Terminal"
     },
     "viewDetails": "Details anzeigen",
-    "yesterdayAt": "Gestern {{time}}"
+    "yesterdayAt": "Gestern {{time}}",
+    "endReasons": {
+      "endedByUser": "Vom Benutzer beendet",
+      "operatorEnded": "Von einem Techniker beendet",
+      "viewerClosed": "Viewer geschlossen",
+      "connectionLost": "Verbindung zum Viewer verloren",
+      "peerDisconnected": "Verbindung geschlossen",
+      "neverConnected": "Nie verbunden",
+      "superseded": "Durch eine neuere Sitzung ersetzt",
+      "captureFailed": "Bildschirmaufnahme gestoppt",
+      "startFailed": "Start fehlgeschlagen",
+      "consentDenied": "Zustimmung abgelehnt",
+      "accessRevoked": "Zugriff widerrufen",
+      "maxDuration": "Maximale Sitzungsdauer erreicht",
+      "deviceRemoved": "Gerät entfernt oder neu installiert"
+    }
   },
   "sessionHistoryPage": {
     "detailsTitle": "Details Titel",
@@ -732,7 +750,8 @@
       "started": "Begonnen",
       "userId": "Benutzer-ID",
       "os": "Betriebssystem",
-      "email": "E-Mail"
+      "email": "E-Mail",
+      "error": "Fehler"
     },
     "sections": {
       "recording": "Aufnahme",
@@ -740,7 +759,6 @@
       "timeline": "Zeitleiste"
     },
     "subtitle": "Fernzugriffssitzungen anzeigen und überwachen",
-    "endedByUser": "Vom Benutzer beendet",
     "teardownPending": "Bestätigung des Geräts ausstehend",
     "title": "Sitzungsverlauf",
     "viewDevice": "Gerät anzeigen",
@@ -833,18 +851,24 @@
     },
     "code": {
       "heading": "Lesen Sie diesen Code der Person vor, der Sie helfen",
-      "shownOnce": "Kopieren Sie diesen Code jetzt. Breeze speichert nur einen Hash davon; sobald Sie diese Seite verlassen oder neu laden, lässt er sich nicht mehr wiederherstellen — Sie müssten eine neue Sitzung starten.",
+      "visibleWhilePending": "Der Code bleibt hier, bis die Person ihn verwendet oder er abläuft. Er funktioniert nur einmal.",
       "expires": "Läuft ab um {{time}}",
+      "expiresIn": "Läuft ab in {{time}}",
+      "expired": "Dieser Code ist abgelaufen. Erstellen Sie einen neuen Code, um diese Sitzung weiter zu nutzen.",
       "instructions": "Senden Sie den Link, lassen Sie den heruntergeladenen Client ausführen und den Code eingeben.",
       "copyCode": "Code kopieren",
       "copyLink": "Download-Link kopieren",
       "copiedCode": "Code in die Zwischenablage kopiert",
       "copiedLink": "Download-Link in die Zwischenablage kopiert",
-      "copyFailed": "Kopieren in die Zwischenablage nicht möglich"
+      "copyFailed": "Kopieren in die Zwischenablage nicht möglich",
+      "newCode": "Neuer Code",
+      "newCodeSubmitting": "Code wird erstellt…",
+      "newCodeSuccess": "Neuer Code erstellt. Der vorherige Code funktioniert nicht mehr.",
+      "newCodeError": "Neuer Code konnte nicht erstellt werden"
     },
     "detail": {
       "heading": "Sitzungsdetails",
-      "noCode": "Der Einmalcode wurde nur beim Erstellen dieser Sitzung angezeigt und kann nicht erneut abgerufen werden. Starten Sie eine neue Sitzung, wenn die Person einen weiteren Code braucht.",
+      "noCode": "Für diese Sitzung wird kein Code angezeigt. Erstellen Sie einen neuen Code, wenn die Person noch einen braucht.",
       "attribution": "Referenz",
       "close": "Sitzungsdetails schließen"
     },

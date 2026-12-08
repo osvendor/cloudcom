@@ -34,11 +34,12 @@
  */
 import Redis from 'ioredis';
 import { and, count, eq } from 'drizzle-orm';
-import type { AiRunResultArtifactRef } from '@breeze/shared';
+import type { AiRunResultArtifactRef, AnalysisOutcome } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext, withDbTransaction } from '../../db';
 import { aiAgentRuns } from '../../db/schema';
 import { actionIntents } from '../../db/schema/actionIntents';
 import { wrapUntrustedData } from '../aiInputSanitizer';
+import { renderAnalysisRunResult } from './analysisResultRender';
 import { aiRunArtifacts } from '../../db/schema/aiWorkspace';
 import { resolveRedisUrl } from '../redis';
 import { streamingSessionManager, type ActiveSession } from '../streamingSessionManager';
@@ -79,6 +80,28 @@ export interface PendingRunResult {
   summary: string | null;
   artifacts: AiRunResultArtifactRef[];
   pendingIntentCount?: number;
+  /**
+   * #11965: how a completed device-troubleshooting run's steps ended
+   * ("2 ran, 1 denied"; runApprovalSteps.ts formatStepTally), set by
+   * `wisp/specialistResultsTurn.ts` when it proposed any. Fixed words and
+   * numbers, rendered outside the untrusted-data fence.
+   */
+  stepTally?: string;
+  /**
+   * #11845: the run's `submit_analysis` outcome, schema-checked (null when it
+   * fails the schema or the run submitted none). Set by
+   * `wisp/specialistResultsTurn.ts` for `analysis` rows, which also lists
+   * only their `output` files. Absent on the in-memory queue path, which
+   * falls back to `summary` and does NOT filter files by kind: do not queue
+   * `analysis` runs there.
+   */
+  analysis?: AnalysisOutcome | null;
+  /**
+   * The run's `ai_agent_runs.chain_depth`, set by `wisp/specialistResultsTurn.ts`
+   * for `analysis` rows. The step line is printed only when it is above 0 (a run
+   * that continues nothing is not part of a chain). Absent on the in-memory queue path.
+   */
+  chainDepth?: number;
 }
 
 interface RunDelivery {
@@ -286,6 +309,9 @@ export async function shutdownChatRunBridge(): Promise<void> {
 
 // #11084: `awaiting_approval` is terminal for an agent run (it never resumes;
 // a person's decision releases each intent on its own), so it is a delivery.
+// #11965: a troubleshooting run later settles to `completed` once its steps
+// are final; that event arrives after the unwatch below and reaches the chat
+// through the durable turn read (wisp/specialistResultsTurn.ts).
 const TERMINAL_EVENT_TYPES = new Set(['ai.agent.run.completed', 'ai.agent.run.failed', 'ai.agent.run.awaiting_approval']);
 
 /**
@@ -423,18 +449,36 @@ export function drainPendingRunResults(session: ActiveSession, durable: readonly
   if (results.length === 0) return null;
 
   const blocks = results.map((result) => {
+    if (result.profile === 'analysis') {
+      // #11845: summary, findings, proposals and file names in one fence; the
+      // renderer caps its own output at 8 KB.
+      const body = renderAnalysisRunResult({
+        outcome: result.analysis ?? null,
+        summary: result.summary,
+        artifacts: result.artifacts,
+        ...(result.chainDepth !== undefined && result.chainDepth > 0 ? { chain: { depth: result.chainDepth } } : {}),
+      });
+      return `Analysis run ${result.runId} ${result.status}.\n${body}\n`
+        + 'Read a file with read_artifact by its handle. Proposed actions are not run: to act on one, make the tool call yourself.';
+    }
     const artifacts = result.artifacts.length > 0
       ? result.artifacts
         .map((a) => `  - ${a.name} (${a.bytes} bytes, ${a.contentType}, handle ${a.handle})`)
         .join('\n')
       : '  (none)';
-    // The summary is model-written, often from device output (rule 6a): fenced as DATA.
-    const summary = result.summary ? wrapUntrustedData('agent_run_summary', result.summary) : '(no summary was produced)';
     const waiting = result.status === 'awaiting_approval' && result.pendingIntentCount !== 0
       ? `\nSteps waiting for approval: ${result.pendingIntentCount ?? 'some'} (in /approvals).`
-      : '';
+      : result.stepTally
+        ? `\nIts steps: ${result.stepTally}. Read each step's result with get_ai_agent_run.`
+        : '';
     const label = result.profile === 'device_troubleshooting' ? 'Device troubleshooting run' : 'Run';
-    return `${label} ${result.runId} ${result.status}.${waiting}\nSummary: ${summary}\nFiles it produced:\n${artifacts}`;
+    // The summary and the file names are model-written, often from device
+    // output (rule 6a): fenced together as DATA (#11845).
+    const fenced = wrapUntrustedData(
+      'agent_run_result',
+      `Summary: ${result.summary || '(no summary was produced)'}\nFiles it produced:\n${artifacts}`,
+    );
+    return `${label} ${result.runId} ${result.status}.${waiting}\n${fenced}`;
   });
 
   return [
