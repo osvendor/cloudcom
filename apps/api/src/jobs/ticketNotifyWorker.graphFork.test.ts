@@ -159,13 +159,13 @@ describe('ticketNotifyWorker M365 Graph fork', () => {
     const call = sendThreadedMock.mock.calls[0]! as unknown as unknown[];
     expect(call[0]).toEqual(MAILBOX);
     expect(call[1]).toBe('orig-1');
-    const opts = call[3] as { subject?: string } | undefined;
-    expect(opts?.subject).toBe('[KQ04YOHZ-N] We received your request: printer down');
+    expect(call[3]).toBe('jane@x.com');
+    expect(call[4]).toBe('[KQ04YOHZ-N] We received your request: printer down');
     expect(sendNewMock).not.toHaveBeenCalled();
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
-  it('threaded technician reply does NOT override the subject (keeps RE:)', async () => {
+  it('threaded technician reply keeps the fork ticket subject and explicit recipient', async () => {
     selectMock
       .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: 'T-1', ticketNumber: 'KQ-1', subject: 'Printer', submitterEmail: 'cust@x.com' }])
       .mockResolvedValueOnce([{ slug: 'acme', settings: {} }]);
@@ -178,7 +178,8 @@ describe('ticketNotifyWorker M365 Graph fork', () => {
 
     expect(sendThreadedMock).toHaveBeenCalledTimes(1);
     const call = sendThreadedMock.mock.calls[0]! as unknown as unknown[];
-    expect(call[3]).toBeUndefined();
+    expect(call[3]).toBe('cust@x.com');
+    expect(call[4]).toBe('[KQ-1] New reply: Printer');
   });
 
   it('uses sendNewMail when the mailbox is connected but there is no original message id', async () => {

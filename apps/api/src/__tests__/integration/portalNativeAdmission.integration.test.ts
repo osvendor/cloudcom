@@ -8,7 +8,7 @@ import { partners,organizations,sites,devices,users,portalUsers,portalRemoteSett
   portalRemoteSessions,portalNativeTargets,portalNativeAdmissions } from '../../db/schema';
 import { enrollNativeTarget,authenticateNativeTarget } from '../../services/portalNativeTarget';
 import { issueNativeAdmission,consumeNativeAdmission,renewNativeAdmission,touchNativePresence,endNativeAdmission,nativeSessionHash,expireStaleNativeSessionsForDevice } from '../../services/portalNativeAdmission';
-import { getDeviceCascadeDeleteTables } from '../../routes/devices/core';
+import { getDeviceCascadeDeleteTables } from '../../services/deviceCascadeTables';
 import { encodeNativeAdmissionV2,hashNativeTicket } from '../../services/portalNativeProof';
 import type { AgentAuthContext } from '../../middleware/agentAuth';
 import type { NativeTarget } from '../../services/portalNativeAdmissionSchemas';

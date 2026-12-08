@@ -9,6 +9,7 @@ import { capabilitiesFor } from './upstream/lib/transports/types';
 vi.mock('./upstream/lib/api', () => ({
   exchangeDesktopConnectCode: vi.fn().mockResolvedValue({ accessToken: 'test-token', hostname: 'Test endpoint', osType: 'windows' }),
   exchangeVncConnectCode: vi.fn(),
+  endDesktopSession: vi.fn().mockResolvedValue('ended'),
 }));
 vi.mock('./upstream/lib/webrtc', async importOriginal => ({
   ...await importOriginal<object>(), isWebRTCSupported: () => true,
