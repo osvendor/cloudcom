@@ -1376,3 +1376,15 @@ throttling totaled 884 ms; API/PostgreSQL/Redis had none. API readiness remained
 pool saturation. Evidence: control-plane
 `cloudcom-release-evidence/m365-full-sync-20261113.json`. These historical readings
 are not proof of acceptance/deployment of candidate 0.129.5 or all Exchange writes.
+
+### Native baseline 0.131.5 follow-up
+
+This metadata change pairs future candidate builds with native components
+`0.131.5`, while retaining upstream `v0.131.0` and fork version `0.131.5`.
+Merge this follow-up only after the separately signed native release has passed
+canary validation and production promotion is confirmed. It does not establish
+fleet rollout completion or rebuild, publish, or activate any native artifact.
+
+The server upgrade's original images-only inventory and its build-time native
+pairing remain unchanged. Retain the separate native signing, canary, and rollout
+evidence; never rewrite historical manifests or relabel existing images.
