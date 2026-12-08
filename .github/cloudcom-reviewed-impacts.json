@@ -965,13 +965,17 @@
         "scripts/release/feature_compose.py",
         "scripts/release/feature_compose_test.py",
         "scripts/release/package-viewer-windows-updater.test.mjs",
-        "scripts/release/promote-feature-artifact.sh"
+        "scripts/release/promote-feature-artifact.sh",
+        "apps/api/src/services/binarySync.githubReadOnly.test.ts",
+        "apps/api/src/services/binarySync.githubRetry.test.ts"
       ],
       "tests": [
         "scripts/cloudcom/exchange-worker.test.py",
         "scripts/release/cloudcom-release-versions.test.mjs",
         "scripts/release/feature-artifact.test.mjs",
-        "scripts/release/package-viewer-windows-updater.test.mjs"
+        "scripts/release/package-viewer-windows-updater.test.mjs",
+        "apps/api/src/services/binarySync.githubReadOnly.test.ts",
+        "apps/api/src/services/binarySync.githubRetry.test.ts"
       ],
       "commands": [
         {
@@ -1005,6 +1009,20 @@
             "scripts/cloudcom/exchange-worker.test.py"
           ],
           "cwd": "."
+        },
+        {
+          "program": "pnpm",
+          "args": [
+            "exec",
+            "vitest",
+            "run",
+            "src/services/binarySync.githubReadOnly.test.ts",
+            "src/services/binarySync.githubRetry.test.ts",
+            "src/services/manifestSigning.test.ts",
+            "src/services/remoteRevocationLease.test.ts",
+            "--maxWorkers=1"
+          ],
+          "cwd": "apps/api"
         }
       ]
     }

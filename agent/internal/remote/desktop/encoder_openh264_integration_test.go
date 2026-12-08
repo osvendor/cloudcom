@@ -14,12 +14,12 @@ import (
 // Go's cgo + purego + retiring locked threads can crash in runtime crosscall1
 // (see golang/go#80723); ordinary session unit tests inject codec startup instead.
 func TestOpenH264IntegrationWithLockedThreadLifecycle(t *testing.T) {
-	m := NewSessionManager()
+	m := NewSessionManagerWithPreloader(PreloadOpenH264)
 	if m.sessions == nil {
 		t.Fatal("session storage not initialized")
 	}
-	// Observe the public constructor's asynchronous preload, rather than
-	// calling loadOpenH264 ourselves and concealing a missing startup call.
+	// Explicitly enable production codec preload: NewSessionManager suppresses
+	// external codec startup under testing.Testing() for ordinary unit tests.
 	deadline := time.Now().Add(time.Minute)
 	for {
 		openH264Mu.Lock()
@@ -32,7 +32,7 @@ func TestOpenH264IntegrationWithLockedThreadLifecycle(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("public constructor did not preload codec")
+			t.Fatal("production preloader did not load codec")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
