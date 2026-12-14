@@ -1,4 +1,5 @@
 import { readFileSync,writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { resolve, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { requireSignedWindows } from './verify-release.mjs';
@@ -8,6 +9,8 @@ import assert from 'node:assert/strict';
 // Run on the release workstation after the guarded promotion has succeeded.
 const [folder, promotionFile] = process.argv.slice(2);
 assert(folder && promotionFile, 'Pass the packaged fleet directory and production promotion.json');
+execFileSync('pwsh.exe', ['-NoProfile','-NonInteractive','-File',
+  fileURLToPath(new URL('../rustdesk/Confirm-HostRelease.ps1',import.meta.url))],{stdio:'inherit'});
 const read = name => readFileSync(join(resolve(folder),name),'utf8');
 const receipt = {manifest:read('release-artifact-manifest.json'),signature:read('release-artifact-manifest.json.ed25519').trim()};
 const promotion = JSON.parse(readFileSync(promotionFile,'utf8'));

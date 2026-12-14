@@ -8,7 +8,7 @@ param(
     [string]$BreezeInstallerPath,
     [ValidatePattern('^[A-Fa-f0-9]{64}$')][string]$BreezeInstallerSha256,
     [ValidateRange(30,900)][int]$EnrollmentWaitSeconds = 660,
-    [ValidateSet('1.5.0.68','1.5.0.70')][string]$HostVersion='1.5.0.68'
+    [ValidateSet('1.5.0.68','1.5.0.70')][string]$HostVersion='1.5.0.70'
 )
 $ErrorActionPreference = 'Stop'
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'This package requires Windows x64.' }

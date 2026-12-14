@@ -1395,7 +1395,7 @@ Keep the last promoted binariesVersion and scripts/cloudcom/signing/windows-rele
 
 On the trusted Windows release station set CLOUDCOM_SIGNING_TOOLS to the provisioned directory containing metadata.json, Microsoft SignTool, the Artifact Signing client, .NET and Azure CLI. Use osconsultants-signing and osconsultants-public in East US. Keep Azure authentication and the Ed25519 private key outside Git and pull request jobs.
 
-Use scripts/cloudcom/signing/breeze/Build-SignedBreeze.ps1 for a new native release. Inspect the signed output, test the installer on the Windows canary and use guarded promotion. After successful promotion run the following from the fork root and submit both changed files together for review.
+Use scripts/cloudcom/signing/breeze/Build-SignedBreeze.ps1 for a new native release. Inspect the signed output, test the installer on the Windows canary and use guarded promotion. The native builder and promotion recorder automatically download the stable managed host and verify its hash, publisher and timestamp. A server-only release keeps both pins unchanged. After successful promotion run the following from the fork root and submit both changed files together for review.
 
     node scripts/cloudcom/signing/record-promotion.mjs <fleet-directory> <promotion.json>
     node scripts/cloudcom/signing/verify-release.mjs

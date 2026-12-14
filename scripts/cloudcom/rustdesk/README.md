@@ -131,9 +131,7 @@ package uses the approved 68 adoption payload with Authenticode signatures on
 RustDesk.exe, librustdesk.dll, dylib_virtual_display.dll and the MSI custom action.
 The embedded executable file version remains 1.5.0.68. Identify the signed
 release by the MSI product version and exact installed hashes. Keep the 69
-transport pilot separate. For missing hosts, select the signed release using
-the explicit URL ending in `/msi/1.5.0.70` or pass `-HostVersion 1.5.0.70` to
-`install-managed-endpoint.ps1`. The unversioned installer pin remains 68.
+transport pilot separate. The stable default URL ending in /msi and the fresh installation helper now target signed 1.5.0.70. The explicit .68 URL remains available for rollback.
 
 `upgrade-managed-host.ps1` supports explicit 68-to-69 or 68-to-70 upgrades.
 It selects a release by its MSI checksum and rejects mismatched payload pins.
@@ -154,3 +152,11 @@ Use a trusted Windows signing station with the shared CloudCom Artifact Signing 
 - Viewer builds use build-viewer-msi.ps1 with ProfilePath, OutputDirectory, WixPath and a new three-part Version. The builder signs the three managed binaries before compiling the launcher with their updated hashes. It signs the launcher, verifies the extracted WiX package against the inventory, then signs the MSI.
 - Host builds use build-host-msi.ps1 with SourceMsi, its independently reviewed SourceSha256, Destination, a new four-part Version above 1.5.0.70 and DtfDirectory containing the three pinned WiX DTF 4.0.6 DLLs. Use only a reviewed unsigned managed-host build. Changes to the 98-file layout require review. Check host-signature-evidence.json and perform endpoint acceptance before promotion.
 - Both paths require timestamped OS Consultants LLC signatures on first-party components and the installer. The host also signs CustomActions.dll. Preserve vendor binaries unchanged. Run pwsh -NoProfile -File ./signing.test.ps1 for offline policy checks without signing credentials.
+
+### Keeping the default host in sync
+
+The partner's existing 15-minute Windows monitor continues to cover enrolled devices after agent upgrades. The signed default installer is independent of the agent binary directory. Both native release steps check the public stable MSI against host-release.json and the publisher certificate. A new Breeze build alone does not reinstall a current host.
+
+build-host-policy.mjs takes the reviewed private version 2 monitor template and a UTC start time. Publish the probe and repair together as new script versions through the authorized partner operator. Never put deployment-specific values in Git. The current policy only upgrades a healthy, enrolled .68 pair after the running agent is signed. It holds .69 transport pilots, unknown installations, active connection managers and machines with unresolved installer journals. An eligibility delay of 0–127.5 minutes spreads work across devices. This is not a hard concurrency cap. Offline machines can qualify at their next scheduled check.
+
+For a new host release, review its exact package and payload hashes, upgrade and rollback paths, then repeat the Windows canary before advancing the stable file, release pin and policy together. Verify installed hashes and identity-preserving results in Breeze. A stale inventory entry or a passed probe alone does not establish upgrade success.

@@ -18,8 +18,8 @@ $dll=Join-Path (Split-Path $exe) 'librustdesk.dll'
 $msiHash='727E175A37585CBB98232C188F46D221EAD9B0B05B69EFB6D2012969ECFB9E85'
 $exeHash='ADF4C6313FB717FB62B6447A67CF5406207228945ABC2FB799E04E89210975BE'
 $dllHash='B5E885348145403A7A5C10D130DCD45916129D7D9037DE1FDFAF5F831E81B6E7'
-# Only a policy targeting the signed version uses the new package.
-if ($InstallerUrl.AbsolutePath.EndsWith('/msi/1.5.0.70',[StringComparison]::Ordinal)) {
+# Require signed stable for the default alias and its explicit version.
+if ($InstallerUrl.AbsolutePath.EndsWith('/msi',[StringComparison]::Ordinal) -or $InstallerUrl.AbsolutePath.EndsWith('/msi/1.5.0.70',[StringComparison]::Ordinal)) {
     $msiHash='7B808D7770F3041D3801A8595CC53365CDCA7E1B93310EA8CE70A24302946AA2'
     $exeHash='CC26DF58CC94D6964202193E73C27D19694C9C09AB286C66943C66889969EADF'
     $dllHash='C3940276D907A924FD4285F20148CCE079564A0BBCB22DC561B617D0FA3EB3E3'
