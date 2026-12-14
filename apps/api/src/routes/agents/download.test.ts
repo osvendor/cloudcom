@@ -2138,6 +2138,13 @@ describe('public RustDesk host MSI download', () => {
       const stable = await downloadRoutes.request('/download/rustdesk/windows/amd64/msi');
       const previous = await downloadRoutes.request('/download/rustdesk/windows/amd64/msi/1.5.0.68');
       const canary = await downloadRoutes.request('/download/rustdesk/windows/amd64/msi/1.5.0.69');
+      const signedPath = '/download/rustdesk/windows/amd64/msi/1.5.0.70';
+      expect((await downloadRoutes.request(signedPath)).status).toBe(404);
+      writeFileSync(join(dir, 'cloudcom-rustdesk-host-1.5.0.70.msi'), 'signed-70');
+      const signed = await downloadRoutes.request(signedPath);
+      expect(signed.status).toBe(200);
+      expect(signed.headers.get('content-disposition')).toBe('attachment; filename="cloudcom-rustdesk-host-1.5.0.70.msi"');
+      expect(await signed.text()).toBe('signed-70');
       expect(await stable.text()).toBe('stable-68');
       expect(await previous.text()).toBe('pinned-68');
       expect(canary.status).toBe(200);

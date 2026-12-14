@@ -18,6 +18,12 @@ $dll=Join-Path (Split-Path $exe) 'librustdesk.dll'
 $msiHash='727E175A37585CBB98232C188F46D221EAD9B0B05B69EFB6D2012969ECFB9E85'
 $exeHash='ADF4C6313FB717FB62B6447A67CF5406207228945ABC2FB799E04E89210975BE'
 $dllHash='B5E885348145403A7A5C10D130DCD45916129D7D9037DE1FDFAF5F831E81B6E7'
+# Only a policy targeting the signed version uses the new package.
+if ($InstallerUrl.AbsolutePath.EndsWith('/msi/1.5.0.70',[StringComparison]::Ordinal)) {
+    $msiHash='7B808D7770F3041D3801A8595CC53365CDCA7E1B93310EA8CE70A24302946AA2'
+    $exeHash='CC26DF58CC94D6964202193E73C27D19694C9C09AB286C66943C66889969EADF'
+    $dllHash='C3940276D907A924FD4285F20148CCE079564A0BBCB22DC561B617D0FA3EB3E3'
+}
 $enrollment=Join-Path $env:ProgramData 'Breeze\data\rustdesk\native-admission.dpapi'
 $configPath=Join-Path $env:WINDIR 'ServiceProfiles\LocalService\AppData\Roaming\RustDesk\config\RustDesk2.toml'
 function Test-ApprovedPayload {
@@ -28,6 +34,7 @@ function Test-ApprovedPayload {
     $actualDll=(Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash
     # Accept reviewed release pairs independently of the current installer pin.
     $approved=@(
+        @{Exe='CC26DF58CC94D6964202193E73C27D19694C9C09AB286C66943C66889969EADF';Dll='C3940276D907A924FD4285F20148CCE079564A0BBCB22DC561B617D0FA3EB3E3'},
         @{Exe='ADF4C6313FB717FB62B6447A67CF5406207228945ABC2FB799E04E89210975BE';Dll='B5E885348145403A7A5C10D130DCD45916129D7D9037DE1FDFAF5F831E81B6E7'},
         @{Exe='ADF4C6313FB717FB62B6447A67CF5406207228945ABC2FB799E04E89210975BE';Dll='C148DA5134774B9572E2251DB8A8FB189A91E5DF118E18CC7B63F6426D88E60E'}
     )
@@ -100,7 +107,7 @@ try {
         $arguments='/i "'+$msi+'" /qn /norestart INSTALLPRINTER=N CREATEDESKTOPSHORTCUTS=N CREATESTARTMENUSHORTCUTS=N CREATESTARTUPSHORTCUTS=N LAUNCH_TRAY_APP=N /L*v "'+(Join-Path $stage 'install.log')+'"'
         $p=Start-Process msiexec.exe -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
         if ($p.ExitCode -notin @(0,3010)) { throw "MSI failed with exit $($p.ExitCode); inspect protected install.log." }
-        if (!(Test-ApprovedPayload)) { throw 'Installed payload does not match the approved managed host.' }
+        if (!(Test-ApprovedPayload) -or (Get-FileHash -LiteralPath $exe).Hash -ne $exeHash -or (Get-FileHash -LiteralPath $dll).Hash -ne $dllHash) { throw 'Installed payload does not match the approved managed host.' }
         Write-Output "Managed host MSI installed (exit $($p.ExitCode)); no reboot requested."
     }
     if (!(Test-PrivateRouting)) {
