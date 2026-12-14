@@ -11,6 +11,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Windows signing host required' }
+& "$PSScriptRoot/../../rustdesk/Confirm-HostRelease.ps1"
 $root=[IO.Path]::GetFullPath($OutputRoot)
 if (Test-Path -LiteralPath $root) { throw 'Select a new external output directory' }
 $go=(Get-Item -LiteralPath $GoExe).FullName
