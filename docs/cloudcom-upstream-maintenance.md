@@ -1388,3 +1388,16 @@ fleet rollout completion or rebuild, publish, or activate any native artifact.
 The server upgrade's original images-only inventory and its build-time native
 pairing remain unchanged. Retain the separate native signing, canary, and rollout
 evidence; never rewrite historical manifests or relabel existing images.
+
+## Preserve Windows signing during upstream intake
+
+Keep the last promoted binariesVersion and scripts/cloudcom/signing/windows-release.json together when merging upstream. Server-only changes leave both untouched. Resolve conflicts by verifying the release evidence against the previous main commit. Never regenerate the inventory from an unsigned upstream build. Keep the signing scripts and both CI and candidate checks in the reviewed fork delta.
+
+On the trusted Windows release station set CLOUDCOM_SIGNING_TOOLS to the provisioned directory containing metadata.json, Microsoft SignTool, the Artifact Signing client, .NET and Azure CLI. Use osconsultants-signing and osconsultants-public in East US. Keep Azure authentication and the Ed25519 private key outside Git and pull request jobs.
+
+Use scripts/cloudcom/signing/breeze/Build-SignedBreeze.ps1 for a new native release. Inspect the signed output, test the installer on the Windows canary and use guarded promotion. After successful promotion run the following from the fork root and submit both changed files together for review.
+
+    node scripts/cloudcom/signing/record-promotion.mjs <fleet-directory> <promotion.json>
+    node scripts/cloudcom/signing/verify-release.mjs
+
+RustDesk has independent host and viewer releases. Follow scripts/cloudcom/rustdesk/README.md for both builders. Preserve the last approved installer and digest until the signed replacement passes acceptance.

@@ -58,6 +58,7 @@ jobs:
             echo "::error::No successful push-triggered CloudCom CI run exists for $SOURCE_COMMIT on $default_branch."
             exit 1
           }
+          node scripts/cloudcom/signing/verify-release.mjs "$SOURCE_COMMIT" "$GITHUB_SHA"
           git show "$SOURCE_COMMIT:.github/cloudcom-baseline.json" | node scripts/release/cloudcom-release-versions.mjs >> "$GITHUB_OUTPUT"
           printf 'source_commit=%s\nsource_short=%s\n' \
             "$SOURCE_COMMIT" "${SOURCE_COMMIT:0:12}" >> "$GITHUB_OUTPUT"

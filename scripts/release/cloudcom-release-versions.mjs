@@ -1,4 +1,5 @@
 import { readFileSync, realpathSync } from 'node:fs';
+import { requireSignedWindows } from '../cloudcom/signing/verify-release.mjs';
 import { fileURLToPath } from 'node:url';
 
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
@@ -22,7 +23,9 @@ export function releaseVersions(baseline) {
   }
   const firstDifference = binaries.findIndex((value, index) => value !== fork[index]);
   if (firstDifference !== -1 && binaries[firstDifference] > fork[firstDifference]) {
-    throw new Error('binariesVersion cannot exceed forkVersion');
+    // A signed Windows patch can lead the server on the same release line.
+    if (firstDifference !== 2) throw new Error('Mismatched Windows release line');
+    requireSignedWindows(baseline.binariesVersion);
   }
   return {
     build_version: baseline.forkVersion,
