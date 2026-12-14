@@ -146,3 +146,11 @@ Completed but failed upgrades can restore only the verified 68 package and the
 existing identity. Validate upgrade, rollback and re-upgrade in OS-TEST before
 dispatching a release to endpoint canaries. The fourth MSI version component
 does not provide downgrade protection; the exact payload guards are essential.
+
+## Mandatory Windows release signing
+
+Use a trusted Windows signing station with the shared CloudCom Artifact Signing configuration and a fresh output directory. Treat the whole output as private staging until every check passes. Publish only the final signed MSI and its final digest. Never distribute intermediate MSI files, raw staging directories or unsigned upstream substitutes.
+
+- Viewer builds use build-viewer-msi.ps1 with ProfilePath, OutputDirectory, WixPath and a new three-part Version. The builder signs the three managed binaries before compiling the launcher with their updated hashes. It signs the launcher, verifies the extracted WiX package against the inventory, then signs the MSI.
+- Host builds use build-host-msi.ps1 with SourceMsi, its independently reviewed SourceSha256, Destination, a new four-part Version above 1.5.0.70 and DtfDirectory containing the three pinned WiX DTF 4.0.6 DLLs. Use only a reviewed unsigned managed-host build. Changes to the 98-file layout require review. Check host-signature-evidence.json and perform endpoint acceptance before promotion.
+- Both paths require timestamped OS Consultants LLC signatures on first-party components and the installer. The host also signs CustomActions.dll. Preserve vendor binaries unchanged. Run pwsh -NoProfile -File ./signing.test.ps1 for offline policy checks without signing credentials.

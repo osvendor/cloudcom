@@ -40,6 +40,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify signed Windows inventory and prevent downgrade
+        env:
+          PREVIOUS_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
+        run: |
+          node scripts/cloudcom/signing/verify-release.mjs "$GITHUB_SHA" "$PREVIOUS_SHA"
+          node --test scripts/cloudcom/signing/breeze/release-source.test.mjs scripts/cloudcom/signing/verify-release.test.mjs scripts/release/cloudcom-release-versions.test.mjs
       - id: delta
         name: Verify upstream baseline and classify the cumulative delta
         env:
@@ -215,6 +221,7 @@ jobs:
         if: needs.delta.outputs.infra == 'true'
         shell: pwsh
         run: |
+          ./scripts/cloudcom/rustdesk/signing.test.ps1
           ./scripts/cloudcom/rustdesk/test-contract.ps1
           ./scripts/cloudcom/rustdesk/launch-managed.test.ps1
           Install-Module Pester -RequiredVersion 5.7.1 -Scope CurrentUser -Force -Repository PSGallery

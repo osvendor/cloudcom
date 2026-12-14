@@ -86,3 +86,7 @@ The workflow exports gzip image archives, SHA256SUMS and exact Docker image IDs 
 Run the migration builder’s pnpm db:migrate command only against an isolated restored database, without Redis or external networking. Normal API startup initializes additional services; do not use it as a migration-only command. Re-run migrations to verify idempotence and test the unprivileged request role. Candidate app acceptance should use a separate disposable database/network. Preserve private backup/configuration and test records outside the public repository.
 
 For promotion of verified local archives without registry publication, follow [local image promotion](cloudcom-local-release.md). It still requires a signed inventory and exact image bindings.
+
+### Windows release integrity
+
+CloudCom CI verifies the Ed25519 inventory, the Windows version pin, source ancestry and downgrade protection. Candidate validation compares the selected revision with the current release pin. These checks require no signing credentials. Windows packaging verifies Authenticode, timestamps and publisher on the release station. See [upstream maintenance](cloudcom-upstream-maintenance.md#preserve-windows-signing-during-upstream-intake).

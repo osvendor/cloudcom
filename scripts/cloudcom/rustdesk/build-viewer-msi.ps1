@@ -2,7 +2,7 @@ param(
     [Parameter(Mandatory)][string]$ProfilePath,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [Parameter(Mandatory)][string]$WixPath,
-    [string]$Version = '1.0.1'
+    [Parameter(Mandatory)][string]$Version
 )
 $ErrorActionPreference = 'Stop'
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Use a three-part MSI version.' }
@@ -20,6 +20,14 @@ foreach ($entry in $profile.files.PSObject.Properties) {
     $dest = Join-Path $payload $entry.Name
     New-Item -ItemType Directory -Path (Split-Path $dest) -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $bundle $entry.Name) -Destination $dest
+}
+$hook = Join-Path $PSScriptRoot 'Sign-RustDeskStage.ps1'
+foreach ($entry in $profile.files.PSObject.Properties) {
+    if ((Get-FileHash -LiteralPath (Join-Path $payload $entry.Name)).Hash -ne $entry.Value) { throw 'Staged viewer input changed.' }
+}
+$signed = & $hook -Stage Payload -InputPath $payload
+foreach ($digest in $signed) {
+    $profile.files.PSObject.Properties[(Split-Path -Leaf $digest.Path)].Value = $digest.Hash
 }
 # Compile a Windows GUI launcher with public routing embedded. No PowerShell or
 # JSON is needed on the installed client's shortcut or launch path.
@@ -39,6 +47,7 @@ try { $icon.Save($stream) } finally { $stream.Dispose(); $icon.Dispose() }
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 & $compiler /nologo /target:winexe /platform:x64 /reference:System.Windows.Forms.dll "/win32icon:$iconPath" "/out:$payload\OSConsultantsRemote.exe" $csPath (Join-Path $PSScriptRoot 'ManagedViewerDefaults.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Launcher compilation failed.' }
+$launcherDigest = & $hook -Stage Launcher -InputPath (Join-Path $payload 'OSConsultantsRemote.exe')
 $check = Start-Process -FilePath "$payload\OSConsultantsRemote.exe" -ArgumentList '--verify' -WindowStyle Hidden -Wait -PassThru
 if ($check.ExitCode -ne 0) { throw 'Compiled launcher payload verification failed.' }
 function Escape-Xml([string]$value) { [Security.SecurityElement]::Escape($value) }
@@ -86,4 +95,21 @@ $xml | Set-Content -LiteralPath $source -Encoding UTF8
 $msi = Join-Path $output "OS-Consultants-Remote-Access-$Version-x64.msi"
 & $WixPath build $source -arch x64 -o $msi
 if ($LASTEXITCODE -ne 0) { throw "WiX build failed: $LASTEXITCODE" }
-Get-FileHash -LiteralPath $msi -Algorithm SHA256
+# Compare the actual WiX output with the signed inventory before signing the MSI.
+$expanded = Join-Path $output 'extracted'
+$admin = Start-Process -FilePath 'msiexec.exe' -ArgumentList "/a ""$msi"" /qn TARGETDIR=""$expanded""" -Wait -PassThru -WindowStyle Hidden
+if ($admin.ExitCode -ne 0) { throw "Viewer extraction failed: $($admin.ExitCode)" }
+$installed = @(Get-ChildItem -LiteralPath $expanded -Filter OSConsultantsRemote.exe -Recurse -File)
+if ($installed.Count -ne 1 -or (Get-FileHash -LiteralPath $installed[0].FullName).Hash -ne $launcherDigest.Hash) {
+    throw 'Packaged launcher mismatch.'
+}
+$folder = $installed[0].DirectoryName
+if (@(Get-ChildItem -LiteralPath $folder -File -Recurse).Count -ne ($validated.VerifiedFiles + 1)) {
+    throw 'Unexpected viewer payload inventory.'
+}
+foreach ($entry in $profile.files.PSObject.Properties) {
+    if ((Get-FileHash -LiteralPath (Join-Path $folder $entry.Name)).Hash -ne $entry.Value) {
+        throw "Packaged viewer file mismatch: $($entry.Name)"
+    }
+}
+& $hook -Stage Installer -InputPath $msi
