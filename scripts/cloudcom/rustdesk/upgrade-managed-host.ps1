@@ -8,7 +8,7 @@ param(
     [Parameter(Mandatory)][string]$RollbackInstallerPath,
     [ValidateRange(60,1800)][int]$InstallerTimeoutSeconds=900
 )
-# Explicit one-device 68 -> 69 MSI release, not desired-state repair or adoption.
+# Explicit one-device 68 -> 69 pilot or signed 70 MSI release, not desired-state repair or adoption.
 # Bundle common.ps1 after this parameter block when saving as a Breeze script.
 . "$PSScriptRoot\common.ps1"
 Assert-CloudComTarget $AllowedComputerName
@@ -29,6 +29,19 @@ function Assert-UpgradeOrganization([string]$Yaml,[guid]$OrganizationId) {
 }
 function Assert-UpgradePayload([string]$ExeHash,[string]$DllHash,[string]$ExpectedExe,[string]$ExpectedDll) {
     if ($ExeHash -ine $ExpectedExe -or $DllHash -ine $ExpectedDll) { throw 'Unapproved or mixed managed payload; no adoption permitted.' }
+}
+function Get-UpgradeRelease([string]$Msi,[string]$Executable,[string]$Library) {
+    switch ($Msi) {
+        'B8232E4E6DF3FC11AC2877EBA9E4FC753B2B61891B48B4145791AECB6205A211' {
+            Assert-UpgradePayload $Executable $Library 'ADF4C6313FB717FB62B6447A67CF5406207228945ABC2FB799E04E89210975BE' 'C148DA5134774B9572E2251DB8A8FB189A91E5DF118E18CC7B63F6426D88E60E'
+            return '1.5.0.69'
+        }
+        '7B808D7770F3041D3801A8595CC53365CDCA7E1B93310EA8CE70A24302946AA2' {
+            Assert-UpgradePayload $Executable $Library 'CC26DF58CC94D6964202193E73C27D19694C9C09AB286C66943C66889969EADF' 'C3940276D907A924FD4285F20148CCE079564A0BBCB22DC561B617D0FA3EB3E3'
+            return '1.5.0.70'
+        }
+        default { throw 'Unapproved managed host release.' }
+    }
 }
 function Assert-UpgradeMsiMetadata($Metadata,[string]$Version) {
     if ($Metadata.ProductName -cne 'OS Consultants - Remote Access Agent' -or
@@ -176,7 +189,8 @@ try {
     }
     Assert-UpgradePayload (Get-FileHash -LiteralPath $exe).Hash (Get-FileHash -LiteralPath $dll).Hash $oldExeHash $oldDllHash
     if ((Get-FileHash -LiteralPath $InstallerPath).Hash -ine $InstallerSha256 -or (Get-FileHash -LiteralPath $RollbackInstallerPath).Hash -ine $oldMsiHash) { throw 'Unapproved upgrade or rollback MSI.' }
-    $newMetadata=Read-UpgradeMsiMetadata $InstallerPath; Assert-UpgradeMsiMetadata $newMetadata '1.5.0.69'
+    $targetVersion=Get-UpgradeRelease $InstallerSha256 $NewExecutableSha256 $NewLibrarySha256
+    $newMetadata=Read-UpgradeMsiMetadata $InstallerPath; Assert-UpgradeMsiMetadata $newMetadata $targetVersion
     $oldMetadata=Read-UpgradeMsiMetadata $RollbackInstallerPath; Assert-UpgradeMsiMetadata $oldMetadata '1.5.0.68'
     Assert-UpgradeMsiOwned $oldMetadata.ProductCode
     if ($newMetadata.ProductCode -ieq $oldMetadata.ProductCode) { throw 'A distinct managed upgrade ProductCode is required.' }
@@ -190,12 +204,12 @@ try {
     foreach ($item in Get-ChildItem -LiteralPath $configRoot -Recurse -Force) { if (!(Test-CloudComNoReparsePath $item.FullName)) { throw 'Redirected service configuration cannot be backed up.' } }
     Copy-Item -LiteralPath $configRoot -Destination (Join-Path $backup 'config') -Recurse
     Copy-Item -LiteralPath $enrollment -Destination (Join-Path $backup 'native-admission.dpapi')
-    $installer=Join-Path $backup 'approved-69.msi'; $rollback=Join-Path $backup 'approved-68.msi'
+    $installer=Join-Path $backup ("approved-$targetVersion.msi"); $rollback=Join-Path $backup 'approved-68.msi'
     Copy-Item -LiteralPath $InstallerPath -Destination $installer; Copy-Item -LiteralPath $RollbackInstallerPath -Destination $rollback
     if ((Get-FileHash $installer).Hash -ine $InstallerSha256 -or (Get-FileHash $rollback).Hash -ine $oldMsiHash) { throw 'Protected staged MSI checksum mismatch.' }
     $exitCode=Invoke-UpgradeMsi $installer (Join-Path $backup 'upgrade.log')
     Assert-UpgradePostflight $NewExecutableSha256 $NewLibrarySha256 $identity $enrollmentHash $enrollmentAcl $routingHash
-    @{State='upgraded';Version='1.5.0.69';IdentityPreserved=$true;RebootRequired=($exitCode -eq 3010)} | ConvertTo-Json -Compress
+    @{State='upgraded';Version=$targetVersion;IdentityPreserved=$true;RebootRequired=($exitCode -eq 3010)} | ConvertTo-Json -Compress
 } catch {
     $failure=$_
     if ($script:installerStarted -and !$script:installerUnsettled -and $backup) {

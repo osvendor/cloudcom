@@ -7,7 +7,7 @@ Use `enforce-managed-host.ps1` for the custom unattended host. The older
 and must not be substituted for the Breeze-only host.
 
 The current script has Probe and Repair modes. It pins the MSI and installed
-EXE/DLL hashes for approved host 1.5.0.68, verifies the local Breeze organization,
+EXE/DLL hashes for the selected package, verifies the local Breeze organization,
 and checks private routing, automatic service startup, native enrollment, and
 application-bound firewall rules. The custom host requires Breeze native session
 admission; this workflow creates no shared RustDesk password. The Breeze agent
@@ -27,7 +27,7 @@ bundle the required common.ps1 functions after the parameter block.
 
 The API serves immutable versioned MSIs at
 `/api/v1/agents/download/rustdesk/windows/amd64/msi/1.5.0.68` (and the separately
-reviewed `/msi/1.5.0.69` canary). Stage the currently pinned MSI in the persistent
+reviewed `/msi/1.5.0.69` pilot and `/msi/1.5.0.70` signed package). Stage the currently pinned MSI in the persistent
 `CLOUDCOM_RUSTDESK_HOST_DIR` as `cloudcom-rustdesk-host.msi`; it contains no device
 enrollment secrets. Preserve this directory across agent binary promotions.
 Changing the approved host requires a reviewed hash update and another pilot.
@@ -118,15 +118,25 @@ alone is not a valid native release.
 
 ### Reviewed host upgrades
 
-The desired-state probe accepts complete approved 68 and reviewed 69 EXE/DLL
+The desired-state probe accepts complete 68, 69 and signed 70 EXE/DLL
 pairs. This allowance does not upgrade healthy 68 installations or permit stock
 RustDesk adoption. A separate promotion operator prepares 69 for new installs; live saved scripts remain
 at version 2 with installer 68 until the audited promotion is applied. Previously
 queued scripts must continue receiving their pinned bytes.
-Versioned download paths end in `/msi/1.5.0.68` and `/msi/1.5.0.69`, separate from
+Versioned downloads for 68, 69 and 70 are separate from
 the existing stable `/msi` route. Never overwrite a versioned artifact.
 
-`upgrade-managed-host.ps1` is the separate, explicit 68-to-69 MSI operation.
+Stage the signed package as `cloudcom-rustdesk-host-1.5.0.70.msi`. The signed
+package uses the approved 68 adoption payload with Authenticode signatures on
+RustDesk.exe, librustdesk.dll, dylib_virtual_display.dll and the MSI custom action.
+The embedded executable file version remains 1.5.0.68. Identify the signed
+release by the MSI product version and exact installed hashes. Keep the 69
+transport pilot separate. For missing hosts, select the signed release using
+the explicit URL ending in `/msi/1.5.0.70` or pass `-HostVersion 1.5.0.70` to
+`install-managed-endpoint.ps1`. The unversioned installer pin remains 68.
+
+`upgrade-managed-host.ps1` supports explicit 68-to-69 or 68-to-70 upgrades.
+It selects a release by its MSI checksum and rejects mismatched payload pins.
 It requires SYSTEM, an exact computer and organization, the approved installed
 68 hashes and MSI ownership, a pinned new MSI and an approved 68 rollback MSI.
 It preserves the native ID/key, protected enrollment and private routing. MSI

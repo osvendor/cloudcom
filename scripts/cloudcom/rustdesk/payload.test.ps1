@@ -20,6 +20,12 @@ Assert-Payload $true 'stable 68 remains accepted'
 $script:hashes[$exe]='ADF4C6313FB717FB62B6447A67CF5406207228945ABC2FB799E04E89210975BE'
 $script:hashes[$dll]='C148DA5134774B9572E2251DB8A8FB189A91E5DF118E18CC7B63F6426D88E60E'
 Assert-Payload $true 'reviewed 69 pair is accepted'
+$script:hashes[$exe]='CC26DF58CC94D6964202193E73C27D19694C9C09AB286C66943C66889969EADF'
+Assert-Payload $false 'signed executable and pilot library rejected'
+$script:hashes[$dll]='C3940276D907A924FD4285F20148CCE079564A0BBCB22DC561B617D0FA3EB3E3'
+Assert-Payload $true 'signed 70 pair is accepted'
+$script:hashes[$exe]=$exeHash
+Assert-Payload $false 'legacy executable and signed library rejected'
 $script:hashes[$exe]='unknown-exe'
 Assert-Payload $false 'unapproved executable is rejected'
 $script:hashes[$exe]=$exeHash; $script:hashes[$dll]='unknown'
@@ -28,4 +34,4 @@ $script:hashes[$dll]=$dllHash; $script:redirected=$true
 Assert-Payload $false 'redirected payload is rejected'
 $script:redirected=$false; $script:exists=$false
 Assert-Payload $false 'missing payload is rejected'
-Write-Output '6 payload release checks passed.'
+Write-Output '9 payload release checks passed.'

@@ -4,7 +4,7 @@ $source=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'upgrade-managed-host.
 $tokens=$null; $errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseInput($source,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw ($errors | Out-String) }
-foreach ($name in @('Assert-UpgradeOrganization','Assert-UpgradePayload','Assert-UpgradeMsiMetadata','Assert-UpgradeIdentity','Get-UpgradePrivateRoutingFingerprint','Wait-UpgradeServiceState','Invoke-UpgradeMsi')) {
+foreach ($name in @('Assert-UpgradeOrganization','Assert-UpgradePayload','Get-UpgradeRelease','Assert-UpgradeMsiMetadata','Assert-UpgradeIdentity','Get-UpgradePrivateRoutingFingerprint','Wait-UpgradeServiceState','Invoke-UpgradeMsi')) {
     $function=$ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
     if (!$function) { throw "Missing guard $name" }
     . ([scriptblock]::Create($function.Extent.Text))
@@ -22,6 +22,17 @@ Assert-Throws { Assert-UpgradeOrganization "other_org_id: $org" $org } 'Noncanon
 Assert-UpgradePayload 'known-exe' 'known-dll' 'known-exe' 'known-dll'; $script:checks++
 Assert-Throws { Assert-UpgradePayload 'known-exe' 'unknown-dll' 'known-exe' 'known-dll' } 'Mixed payload accepted.'
 Assert-Throws { Assert-UpgradePayload 'stock-exe' 'known-dll' 'known-exe' 'known-dll' } 'Unknown executable accepted.'
+$signedMsi='7B808D7770F3041D3801A8595CC53365CDCA7E1B93310EA8CE70A24302946AA2'
+$signedExe='CC26DF58CC94D6964202193E73C27D19694C9C09AB286C66943C66889969EADF'
+$signedDll='C3940276D907A924FD4285F20148CCE079564A0BBCB22DC561B617D0FA3EB3E3'
+$pilotMsi='B8232E4E6DF3FC11AC2877EBA9E4FC753B2B61891B48B4145791AECB6205A211'
+$pilotExe='ADF4C6313FB717FB62B6447A67CF5406207228945ABC2FB799E04E89210975BE'
+$pilotDll='C148DA5134774B9572E2251DB8A8FB189A91E5DF118E18CC7B63F6426D88E60E'
+Assert-Check ((Get-UpgradeRelease $signedMsi $signedExe $signedDll) -eq '1.5.0.70') 'Signed release rejected.'
+Assert-Check ((Get-UpgradeRelease $pilotMsi $pilotExe $pilotDll) -eq '1.5.0.69') 'Pilot release rejected.'
+Assert-Throws { Get-UpgradeRelease $signedMsi $pilotExe $pilotDll } 'Pilot files accepted for signed MSI.'
+Assert-Throws { Get-UpgradeRelease $pilotMsi $signedExe $signedDll } 'Signed files accepted for pilot MSI.'
+Assert-Throws { Get-UpgradeRelease ('0'*64) $signedExe $signedDll } 'Unknown installer accepted.'
 $metadata=@{ProductName='OS Consultants - Remote Access Agent';Manufacturer='OS Consultants';ProductVersion='1.5.0.69';UpgradeCode='{d3dc41e3-3c37-5d52-bb47-f6673705c01b}';ProductCode='{22222222-2222-4222-8222-222222222222}'}
 Assert-UpgradeMsiMetadata ([pscustomobject]$metadata) '1.5.0.69'; $script:checks++
 foreach ($bad in @(@{ProductName='RustDesk'},@{Manufacturer='Unknown'},@{ProductVersion='1.5.0.68'},@{UpgradeCode='{33333333-3333-4333-8333-333333333333}'},@{ProductCode='not-an-msi-product'})) {
