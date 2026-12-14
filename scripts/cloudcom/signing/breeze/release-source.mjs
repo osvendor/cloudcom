@@ -23,6 +23,13 @@ export function validateVersion(version, previous) {
 }
 
 // Both the build and the package step check the same protected main revision.
+// A trusted workstation may already have a local GitHub CLI bridge.
+export function readRepository(route) {
+  const bridge = process.env.CLOUDCOM_GH_BRIDGE;
+  const args = ['api', '--hostname', 'github.com', 'repos/' + repository + route];
+  return JSON.parse(bridge ? run(process.execPath, realpathSync(bridge), ...args) : run('gh', ...args));
+}
+
 // GitHub CLI credentials remain with gh, never in the release manifest.
 export function verifySource(commit, version, archive, create = false) {
   assert(/^[a-f0-9]{40}$/.test(commit), 'Full Git commit required');
@@ -36,7 +43,7 @@ export function verifySource(commit, version, archive, create = false) {
   assert.equal(baseline.repository, 'LanternOps/breeze');
   assert(/^v\d+\.\d+\.\d+$/.test(baseline.tag) && /^[a-f0-9]{40}$/.test(baseline.commit));
   git('merge-base', '--is-ancestor', baseline.commit, commit);
-  const api = route => JSON.parse(run('gh', 'api', '--hostname', 'github.com', 'repos/' + repository + route));
+  const api = readRepository;
   assert.equal(api('/git/ref/heads/main').object.sha, commit, 'Release must use current main');
   const runs = api('/actions/workflows/cloudcom-ci.yml/runs?event=push&branch=main&head_sha=' + commit);
   const ci = runs.workflow_runs.find(r => r.head_sha === commit && r.event === 'push' &&

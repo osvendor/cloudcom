@@ -25,3 +25,5 @@ This contacts GitHub and Microsoft and consumes signing operations. The script a
 Use `native-signed/fleet.zip`, `release.json` and `release.sig` from the same successful run with the existing guarded validation and promotion procedure. Packaging does not deploy or update pins. After successful promotion, run [record-promotion.mjs](../record-promotion.mjs) with the extracted `native-signed/fleet` directory and the production promotion receipt.
 
 To verify an existing build without signing, run `Confirm-ReleaseSignatures.ps1 -Version $version -Dist $distDirectory`. This reads the MSI database and cabinet without installing it. Run `node --test scripts/cloudcom/signing/breeze/release-source.test.mjs` for offline input checks.
+
+A signing station with a trusted local Node wrapper for GitHub CLI may set CLOUDCOM_GH_BRIDGE to its absolute path instead of using gh on PATH. Keep that wrapper outside the checkout. The bridge receives only read-only GitHub API arguments.
