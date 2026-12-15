@@ -5,7 +5,7 @@ const read = name => readFileSync(new URL(name, import.meta.url), 'utf8').replac
 const enforce = read('enforce-managed-host.ps1');
 const pin = JSON.parse(read('host-release.json'));
 const update = read('upgrade-managed-host.ps1');
-const helpers = read('host-update-policy.ps1');
+const helpers = read('host-recovery.ps1')+'\n'+read('host-update-policy.ps1');
 function section(text, start, end) {
   const a=text.indexOf(start), b=text.indexOf(end,a+start.length);
   assert(a>=0 && b>a, 'Missing audited policy section '+start);
@@ -27,8 +27,11 @@ export function buildPolicy(current, startUTC) {
   const body=current.replace(section(current,'$msiHash=','$enrollment='),()=>pins+'\n')
     .replace(section(current,'function Test-ApprovedPayload','function Test-PrivateRouting'),()=>approved)
     .replace('function Get-ManagedIssues',()=>"$rolloutStart=[datetimeoffset]::Parse('"+startUTC+"').UtcDateTime\n"+helpers+'\nfunction Get-ManagedIssues')
-    .replace('    return $issues.ToArray()',()=>`    if (!$issues.Count -and (Test-ExistingHostReady)) { $issues.Add('signed_host_update_due') }
+    .replace('    return $issues.ToArray()',()=>`    $hold=Get-HostUpdateHold
+    if ($hold) { $issues.Add("review_required_$hold") }
+    elseif (!$issues.Count -and (Test-ExistingHostReady)) { $issues.Add('signed_host_update_due') }
     return $issues.ToArray()`)
+    .replace('    if (!$issues.Count) { Write-Output',()=>"    if ($issues -like 'review_required_*') { throw ('Held for review: '+($issues -join ', ')) }\n    if (!$issues.Count) { Write-Output")
     .replace('    $stage=Join-Path $env:ProgramData',()=>`    if ($issues.Count -eq 1 -and $issues[0] -eq 'signed_host_update_due') {
         Invoke-ApprovedHostUpdate
         exit 0

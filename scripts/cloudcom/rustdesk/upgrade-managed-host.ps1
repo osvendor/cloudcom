@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$NewExecutableSha256,
     [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$NewLibrarySha256,
     [Parameter(Mandatory)][string]$RollbackInstallerPath,
+    [string]$AttemptMarker,
     [ValidateRange(60,1800)][int]$InstallerTimeoutSeconds=900
 )
 # Explicit one-device 68 -> 69 pilot or signed 70 MSI release, not desired-state repair or adoption.
@@ -71,7 +72,7 @@ function Assert-UpgradeMsiOwned([string]$ProductCode) {
     $installer=$null
     try {
         $installer=New-Object -ComObject WindowsInstaller.Installer
-        if ($installer.ProductState($ProductCode) -ne 5) { throw 'Approved 68 must already be installed and owned by Windows Installer.' }
+        if ($installer.ProductState($ProductCode) -ne 5) { throw 'Expected managed MSI must be installed and owned by Windows Installer.' }
     } finally { if ($installer) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($installer) } }
 }
 function Read-UpgradeNativeValue([string]$Argument) {
@@ -143,6 +144,8 @@ function Invoke-UpgradeMsi([string]$Msi,[string]$Log,[bool]$Rollback=$false) {
     if ($Rollback) { $arguments+=' REINSTALLMODE=amus' }
     $process=Start-Process msiexec.exe -ArgumentList $arguments -WindowStyle Hidden -PassThru
     $script:installerStarted=$true
+    # Never assume a launched installer has exited if WaitForExit or Refresh throws.
+    $script:installerUnsettled=$true
     try {
         if (!$process.WaitForExit($InstallerTimeoutSeconds*1000)) {
             $script:installerUnsettled=$true
@@ -154,6 +157,11 @@ function Invoke-UpgradeMsi([string]$Msi,[string]$Log,[bool]$Rollback=$false) {
             $script:installerUnsettled=$true
             @{State='windows_installer_busy';Utc=[datetime]::UtcNow.ToString('o')} | ConvertTo-Json -Compress | Set-Content -LiteralPath $journal -Encoding UTF8
             throw 'Windows Installer is busy; no rollback or second installer will be attempted.'
+        }
+        if ($null -eq $process.ExitCode) { throw 'Installer exit could not be established.' }
+        $script:installerUnsettled=$process.ExitCode -in @(3010,1641)
+        if ($script:installerUnsettled) {
+            @{State='reboot_pending';Utc=[datetime]::UtcNow.ToString('o')} | ConvertTo-Json -Compress | Set-Content -LiteralPath $journal -Encoding UTF8
         }
         if ($process.ExitCode -notin @(0,3010)) { throw "MSI failed with exit $($process.ExitCode); inspect protected log." }
         return $process.ExitCode
@@ -173,7 +181,7 @@ function Assert-UpgradePostflight([string]$ExpectedExe,[string]$ExpectedDll,$Ide
 }
 
 $mutex=New-Object Threading.Mutex($false,'Global\CloudComRustDeskDesiredState')
-$locked=$false; $script:installerStarted=$false; $script:installerUnsettled=$false; $backup=$null
+$locked=$false; $script:installerStarted=$false; $script:installerUnsettled=$false; $backup=$null; $enrollmentLock=$null
 try {
     try { $locked=$mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked=$true }
     if (!$locked) { throw 'Another managed-host repair or upgrade is in progress.' }
@@ -197,17 +205,25 @@ try {
     $service=Get-CimInstance Win32_Service -Filter "Name='RustDesk'"
     if (!$service -or !(Test-CloudComRustDeskServicePath $service.PathName $exe)) { throw 'Only the existing approved Program Files managed host may be upgraded.' }
     Assert-UpgradeProtectedEnrollment
+    # Exclude concurrent heartbeat file replacement while comparing the encrypted file.
+    # A competing writer will retry on its normal schedule. Never overwrite a newer enrollment.
+    $enrollmentLock=[IO.File]::Open($enrollment,'Open','Read','Read')
     $identity=Get-UpgradeIdentity
     $enrollmentHash=(Get-FileHash -LiteralPath $enrollment).Hash; $enrollmentAcl=(Get-Acl -LiteralPath $enrollment).Sddl
     $routingHash=Get-UpgradePrivateRoutingFingerprint (Get-Content -LiteralPath $configPath -Raw)
     $backup=Join-Path $stage ([guid]::NewGuid().ToString('N')); Set-CloudComPrivateDirectory $backup
     foreach ($item in Get-ChildItem -LiteralPath $configRoot -Recurse -Force) { if (!(Test-CloudComNoReparsePath $item.FullName)) { throw 'Redirected service configuration cannot be backed up.' } }
     Copy-Item -LiteralPath $configRoot -Destination (Join-Path $backup 'config') -Recurse
-    Copy-Item -LiteralPath $enrollment -Destination (Join-Path $backup 'native-admission.dpapi')
+
     $installer=Join-Path $backup ("approved-$targetVersion.msi"); $rollback=Join-Path $backup 'approved-68.msi'
     Copy-Item -LiteralPath $InstallerPath -Destination $installer; Copy-Item -LiteralPath $RollbackInstallerPath -Destination $rollback
     if ((Get-FileHash $installer).Hash -ine $InstallerSha256 -or (Get-FileHash $rollback).Hash -ine $oldMsiHash) { throw 'Protected staged MSI checksum mismatch.' }
+    if ((Get-FileHash -LiteralPath $enrollment).Hash -ine $enrollmentHash -or (Get-Acl -LiteralPath $enrollment).Sddl -cne $enrollmentAcl) { throw 'Enrollment changed before installation.' }
+    if ($targetVersion -eq '1.5.0.70' -and $PSBoundParameters.ContainsKey('AttemptMarker')) {
+        New-Item -ItemType File -Path $AttemptMarker -Value (@{started=[datetime]::UtcNow.ToString('o')}|ConvertTo-Json -Compress) -ErrorAction Stop | Out-Null
+    }
     $exitCode=Invoke-UpgradeMsi $installer (Join-Path $backup 'upgrade.log')
+    Assert-UpgradeMsiOwned $newMetadata.ProductCode
     Assert-UpgradePostflight $NewExecutableSha256 $NewLibrarySha256 $identity $enrollmentHash $enrollmentAcl $routingHash
     @{State='upgraded';Version=$targetVersion;IdentityPreserved=$true;RebootRequired=($exitCode -eq 3010)} | ConvertTo-Json -Compress
 } catch {
@@ -216,10 +232,9 @@ try {
         try {
             # Installer has exited. Restore only the exact approved 68 MSI,
             # never a stock binary or a newly generated target identity.
-            [void](Invoke-UpgradeMsi $rollback (Join-Path $backup 'rollback.log') $true)
+            if ((Invoke-UpgradeMsi $rollback (Join-Path $backup 'rollback.log') $true) -ne 0) { throw 'Rollback requires restart and review.' }
+            Assert-UpgradeMsiOwned $oldMetadata.ProductCode
             Wait-UpgradeServiceState -State Stopped -RequestChange
-            Copy-Item -LiteralPath (Join-Path $backup 'native-admission.dpapi') -Destination $enrollment -Force
-            $acl=New-Object Security.AccessControl.FileSecurity; $acl.SetSecurityDescriptorSddlForm($enrollmentAcl); Set-Acl -LiteralPath $enrollment -AclObject $acl
             Copy-Item -Path (Join-Path $backup 'config\*') -Destination $configRoot -Recurse -Force
             Wait-UpgradeServiceState -State Running -RequestChange
             Assert-UpgradePostflight $oldExeHash $oldDllHash $identity $enrollmentHash $enrollmentAcl $routingHash
@@ -231,6 +246,7 @@ try {
     }
     throw $failure
 } finally {
+    if ($enrollmentLock) { $enrollmentLock.Dispose() }
     if ($locked) { $mutex.ReleaseMutex() }
     $mutex.Dispose()
 }

@@ -20,3 +20,7 @@ foreach ($command in @('rustdesk.exe --cm','rustdesk.exe --cm-no-ui','rustdesk.e
 $command='rustdesk.exe --service'
 if (!(Test-HostUpdateIdle)) {throw 'Idle host incorrectly held'}
 'Host update eligibility checks passed'
+if (!(Test-HostReleasePaused 'Core' '26300' '26H2')) {throw 'Home rollout not held'}
+if (!(Test-HostReleasePaused 'CoreSingleLanguage' '26300' '')) {throw 'Home variant not held'}
+if (Test-HostReleasePaused 'Professional' '26300' '26H2') {throw 'Pro rollout incorrectly held'}
+if (Test-HostReleasePaused 'Core' '19045' '22H2') {throw 'Windows 10 incorrectly held'}

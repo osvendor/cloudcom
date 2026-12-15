@@ -15,9 +15,19 @@ function Test-HostUpdateDue {
     finally { $hash.Dispose() }
     return $Now -ge $Start.AddSeconds(30*$slot)
 }
+function Test-HostReleasePaused([string]$Edition,[string]$Build,[string]$Display) {
+    if (!$Edition -or !$Build) {return $true}
+    return ($Edition -match '^(Core|Home)' -and ($Build -eq '26300' -or $Display -eq '26H2'))
+}
+function Test-HostUpgradePermitted {
+    $os=Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop
+    $display=if ($os.PSObject.Properties['DisplayVersion']) {$os.DisplayVersion} else {''}
+    return !(Test-HostReleasePaused $os.EditionID $os.CurrentBuildNumber $display)
+}
 function Test-ExistingHostReady {
     if (!(Test-Path -LiteralPath $dll -PathType Leaf)) {return $false}
     if (!(Test-HostUpdateDue (Get-FileHash -LiteralPath $dll).Hash $rolloutStart ([datetime]::UtcNow) ($ExpectedOrganizationId.ToString()+'/'+$env:COMPUTERNAME))) {return $false}
+    if (!(Test-HostUpgradePermitted)) {return $false}
     $agent=Get-Service -Name BreezeAgent -ErrorAction Stop
     if ($agent.Status -ne 'Running') {return $false}
     $agentProcess=Get-CimInstance Win32_Service -Filter "Name='BreezeAgent'" -ErrorAction Stop
@@ -41,12 +51,11 @@ function Invoke-ApprovedHostUpdate {
     $prior=Join-Path $folder 'rollback.msi'
     [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
     foreach ($item in @(@{File=$incoming;Suffix='';Hash=$msiHash},@{File=$prior;Suffix='/1.5.0.68';Hash='727E175A37585CBB98232C188F46D221EAD9B0B05B69EFB6D2012969ECFB9E85'})) {
-        if ((Test-Path -LiteralPath $item.File) -and !(Test-CloudComNoReparsePath $item.File)) {throw 'Redirected installer path'}
-        Invoke-WebRequest -UseBasicParsing -Uri ($InstallerUrl.AbsoluteUri+$item.Suffix) -OutFile $item.File -TimeoutSec 120 -MaximumRedirection 0
-        if (!(Test-CloudComNoReparsePath $item.File) -or (Get-FileHash -LiteralPath $item.File).Hash -ine $item.Hash) {throw 'Host update file mismatch'}
+        $role=if ($item.Suffix) {'rollback .68'} else {'signed .70'}
+        Get-HostUpdatePackage ($InstallerUrl.AbsoluteUri+$item.Suffix) $item.File $item.Hash $role
     }
     Assert-HostPublisher $incoming
+    if (!(Test-HostUpgradePermitted)) {throw 'Upgrade paused for this Windows edition.'}
     if (!(Test-HostUpdateIdle)) {throw 'Host is busy. Defer update.'}
-    New-Item -ItemType File -Path $marker -Value (@{started=[datetime]::UtcNow.ToString('o')}|ConvertTo-Json -Compress) -ErrorAction Stop | Out-Null
-    Invoke-ReviewedUpgrade -AllowedComputerName $env:COMPUTERNAME -ExpectedOrganizationId $ExpectedOrganizationId -InstallerPath $incoming -RollbackInstallerPath $prior -InstallerSha256 $msiHash -NewExecutableSha256 $exeHash -NewLibrarySha256 $dllHash -InstallerTimeoutSeconds 300
+    Invoke-ReviewedUpgrade -AllowedComputerName $env:COMPUTERNAME -ExpectedOrganizationId $ExpectedOrganizationId -InstallerPath $incoming -RollbackInstallerPath $prior -InstallerSha256 $msiHash -NewExecutableSha256 $exeHash -NewLibrarySha256 $dllHash -InstallerTimeoutSeconds 300 -AttemptMarker $marker
 }
