@@ -30,6 +30,7 @@
 import { createHash } from 'node:crypto';
 import { DelayedError, Worker, type Job } from 'bullmq';
 import { and, asc, eq, isNull, lte } from 'drizzle-orm';
+import { customerTicketNumber } from '@breeze/shared';
 import * as dbModule from '../db';
 import { organizations, partners, tickets, ticketComments, devices, ticketStatuses } from '../db/schema';
 import { getEmailService } from '../services/email';
@@ -38,6 +39,8 @@ import { renderTicketConversation, ticketConversationSubject } from '../services
 import { renderPartnerEmail, type PartnerEmailCustom } from '../services/emailTemplates/renderPartnerEmail';
 import { resolveCommentNotificationPortalHref } from '../services/inboundEmail/commentNotificationPortalHref';
 import { buildThreadingHeaders, partnerInboundAddress, ticketThreadAnchor } from '../services/inboundEmail/outboundThreading';
+import { customerReplyRecipient, GRAPH_REPLY_RECIPIENTS_PINNED } from '../services/ticketMailbox/customerReplyRecipient';
+import { collectAiReplyEmail } from './ticketAiReplyMail';
 import { resolveOutboundMailbox } from '../services/ticketMailbox/resolveOutboundMailbox';
 import { sendThreadedReply, sendNewMail } from '../services/ticketMailbox/graphReplySender';
 import { getBullMQConnection } from '../services/redis';
@@ -104,6 +107,8 @@ interface EmailPayloadBase {
   // autoresponse sets it: its template subject carries the ticket token (#12200).
   // Technician replies deliberately keep `RE:`.
   threadedReplyUsesSubject?: boolean;
+  /** W07 (#4176): a published AI reply; it may never use an unpinned Graph lane. */
+  aiReply?: boolean;
 }
 
 /**
@@ -284,6 +289,7 @@ function asPartnerEmailCustom(raw: unknown): PartnerEmailCustom | null {
 async function composeLaidOutRequesterMail(
   ticket: TicketRow,
   id: 'ticket_comment_notification' | 'ticket_resolved',
+  opts: { bodyBeforeCta?: string } = {},
 ): Promise<{ html: string; subject: string; replyTo: string | undefined; fullMessageReply: boolean; brandName: string; partnerName: string | null }> {
   let href = '';
   let hasPortalUser = false;
@@ -304,7 +310,7 @@ async function composeLaidOutRequesterMail(
     id,
     custom: asPartnerEmailCustom(partner.emailTemplates?.[id]),
     vars: {
-      ticket_number: ticket.ticketNumber ?? '',
+      ticket_number: customerTicketNumber(ticket),
       ticket_subject: ticket.subject ?? '',
       requester_name: ticket.submitterName ?? '',
       requester_email: ticket.submitterEmail ?? '',
@@ -316,8 +322,10 @@ async function composeLaidOutRequesterMail(
     },
     ctaUrl: href || undefined,
     brandName: partner.name,
-    ticketNumber: ticket.ticketNumber,
+    ticketNumber: customerTicketNumber(ticket),
     ticketSubject: ticket.subject,
+    // W07 (#4176): the locked AI reply disclosure block.
+    ...(opts.bodyBeforeCta ? { bodyBeforeCta: opts.bodyBeforeCta } : {}),
   });
   return {
     html: rendered.html,
@@ -547,7 +555,9 @@ async function collectRequesterEmail(
   // Run the guard first so the resolved freshness check retries even when we
   // later skip send (missing submitterEmail).
   beforeSend?.(ticket);
-  if (!ticket.submitterEmail) return [];
+  // W07 (#4176, W00 C10): the one recipient seam the AI reply gate also reads.
+  const to = await customerReplyRecipient(ticket);
+  if (!to) return [];
 
   // Customer-facing reply routing: if this partner has a connected M365 mailbox, send
   // FROM that mailbox via Graph (native threading). Tech/assignee notifications never
@@ -557,7 +567,7 @@ async function collectRequesterEmail(
   if (!commentId) {
     const composed = await composeLaidOutRequesterMail(ticket, 'ticket_resolved');
     return [{
-      to: ticket.submitterEmail,
+      to,
       subject: subjectOverride ?? composed.subject,
       html: composed.html,
       graphMailbox,
@@ -624,7 +634,7 @@ async function collectRequesterEmail(
   }
 
   return [{
-    to: ticket.submitterEmail,
+    to,
     subject: subjectOverride ?? (composed.fullMessageReply ? ticketConversationSubject(ticket, composed.brandName) : composed.subject),
     html,
     replyTo: composed.replyTo,
@@ -709,7 +719,7 @@ async function collectMergeNotifications(
     id: 'ticket_merged',
     custom: asPartnerEmailCustom(partner.emailTemplates?.ticket_merged),
     vars: {
-      ticket_number: String(sourceLabel),
+      ticket_number: customerTicketNumber(source),
       ticket_subject: source.subject ?? '',
       requester_name: source.submitterName ?? '',
       requester_email: source.submitterEmail,
@@ -717,13 +727,13 @@ async function collectMergeNotifications(
       partner_name: partner.name,
       portal_url: href,
       email_only_hint: hasPortalUser ? '' : EMAIL_ONLY_HINT,
-      merged_into_number: String(label),
+      merged_into_number: customerTicketNumber(survivor),
     },
     ctaUrl: href || undefined,
     brandName: partner.name,
     // The SOURCE's number and subject: the requester knows that ticket, and a
     // reply's subject token resolves through the merge to the survivor (§3.8).
-    ticketNumber: String(sourceLabel),
+    ticketNumber: customerTicketNumber(source),
     ticketSubject: source.subject,
   });
   // A unique Message-ID under the survivor; In-Reply-To/References = the
@@ -795,7 +805,7 @@ async function collectAutoresponse(
       body: partner.inbound?.autoresponseBody ?? null,
     },
     vars: {
-      ticket_number: ticket.ticketNumber ?? '',
+      ticket_number: customerTicketNumber(ticket),
       ticket_subject: ticket.subject ?? event.payload.subject,
       requester_name: ticket.submitterName ?? '',
       requester_email: event.payload.to,
@@ -803,7 +813,7 @@ async function collectAutoresponse(
       partner_name: partner.name,
     },
     brandName: partner.name,
-    ticketNumber: ticket.ticketNumber,
+    ticketNumber: customerTicketNumber(ticket),
     ticketSubject: event.payload.subject,
   });
 
@@ -990,6 +1000,22 @@ export async function handleTicketEvent(event: TicketEvent, jobId?: string, opts
         // outbound body/subject stays content-free (see ticketNotifyWorker.leak.test.ts).
         // Skip requester email for inbound comments — the comment originated FROM the
         // requester's email, so echoing it back would create a mail loop.
+        // W07 (#4176): a published AI reply goes to the intent's pinned
+        // recipient with the disclosure, never through the lane default.
+        if (event.payload.aiReplyIntentId) {
+          if (event.payload.isPublic && !event.payload.inbound) {
+            emailPayloads = await collectAiReplyEmail(event, {
+              getTicket,
+              compose: (ticket, opts) => composeLaidOutRequesterMail(ticket, 'ticket_comment_notification', opts),
+              appendFullReplyBody,
+              threadingHeaders: (ticketId, commentId) => {
+                const built = buildThreadingHeaders({ ticketId, commentId });
+                return Object.keys(built).length > 0 ? built : undefined;
+              },
+            });
+          }
+          return;
+        }
         if (event.payload.isPublic && !event.payload.inbound) {
           emailPayloads = await collectRequesterEmail(event, event.payload.commentId);
         }
@@ -1184,6 +1210,11 @@ async function sendEmailPayloads(
 
   for (const payload of emailPayloads) {
     const send = async (): Promise<boolean> => {
+      // W07 (#4176): last line of defence. collectAiReplyEmail withholds an AI
+      // reply on an unpinned Graph lane, so this never fires in practice.
+      if (payload.aiReply && payload.graphMailbox && !GRAPH_REPLY_RECIPIENTS_PINNED) {
+        throw new Error('AI reply refused on a Graph lane whose recipients are not pinned');
+      }
       // Customer-facing reply via the partner's connected M365 mailbox (Graph).
       if (payload.graphMailbox) {
         const { tenantId, mailbox, originalMessageId } = payload.graphMailbox;

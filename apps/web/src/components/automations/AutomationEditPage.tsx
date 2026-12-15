@@ -195,6 +195,14 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   // partner-scope creators may own an automation partner-wide.
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
+  // JWT claims exist only in the browser, so the server always renders the
+  // claims-less (org-scope) markup. Reveal the partner-only owner selector after
+  // mount so the first client render matches it and hydration stays clean (#12601).
+  // The ownerScope default also feeds markup (partner-wide narrows the target
+  // modes), so it is held at the server value until mount and the form is
+  // remounted (key) with the real default; nothing is typed yet at that point.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
   const fetchAutomation = useCallback(async () => {
     if (!automationId || isNew) return;
@@ -406,10 +414,19 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         successMessage: t('common:states.saved'),
         // #8599: the API names the offending groups/devices; put that behind a
         // sentence that says what is wrong rather than a bare id list.
-        friendly: (code, message) =>
-          code === 'INVALID_TARGET'
-            ? t('automationEditPage.errors.invalidTarget', { detail: message })
-            : conversionErrorMessage(code),
+        // PARTNER_GROUP_TARGET_UNSUPPORTED has an `errors:` text written for
+        // configuration policies, which runAction puts in `message`; on this
+        // form the server's own `error` is the true reason.
+        friendly: (code, message, body) => {
+          if (code === 'INVALID_TARGET') return t('automationEditPage.errors.invalidTarget', { detail: message });
+          if (code === 'PARTNER_GROUP_TARGET_UNSUPPORTED') {
+            const serverError = body && typeof body === 'object' ? (body as { error?: unknown }).error : undefined;
+            return t('automationEditPage.errors.invalidTarget', {
+              detail: typeof serverError === 'string' && serverError ? serverError : message,
+            });
+          }
+          return conversionErrorMessage(code);
+        },
       });
 
       void navigateTo('/jobs');
@@ -536,11 +553,12 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         </div>
       ) : (
         <AutomationForm
+          key={isNew && mounted ? 'mounted' : 'ssr'}
           onSubmit={handleSubmit}
           onCancel={handleCancel}
-          defaultValues={isNew ? { ownerScope: defaultOwnerScope, ...defaultValues } : defaultValues}
+          defaultValues={isNew ? { ownerScope: mounted ? defaultOwnerScope : 'organization', ...defaultValues } : defaultValues}
           webhookUrl={webhookUrl}
-          showOwnerScope={isNew && isPartnerScope}
+          showOwnerScope={isNew && isPartnerScope && mounted}
           ownerOrgId={isNew ? currentOrgId ?? undefined : storedOwnerOrgId}
           submitLabel={isNew ? t('automationEditPage.actions.create') : t('automationEditPage.actions.saveChanges')}
           loading={saving}

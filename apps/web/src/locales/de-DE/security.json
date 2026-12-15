@@ -16,10 +16,11 @@
     }
   },
   "aiRiskAiRiskDashboard": {
-    "aiRiskEngine": "KI-Risiko-Engine",
+    "aiRiskEngine": "KI-Governance",
     "analytics": "Analytik",
     "approvals": "Zulassungen",
     "denials": "Ablehnungen",
+    "discovery": "Tool-Erkennung",
     "proposals": "Skriptvorschläge",
     "failedToLoadData": "Daten konnten nicht geladen werden",
     "failedToLoadToolExecutions": "Tool-Ausführungen konnten nicht geladen werden",
@@ -46,6 +47,39 @@
     "laneClosed": "Geschlossen",
     "laneNotConfigured": "Für diese Organisation nicht konfiguriert",
     "noData": "Keine Skriptvorschläge in diesem Zeitraum"
+  },
+  "aiRiskToolDiscovery": {
+    "title": "Tool-Erkennung",
+    "description": "So findet Breeze AI Tools über die Tool-Suche und wie seine Tool-Aufrufe enden.",
+    "turns": "Durchläufe",
+    "searches": "Tool-Suchen",
+    "searchesPerTurn": "Suchen pro Durchlauf",
+    "searchesPerTurnValue": "p50 {{p50}} · p90 {{p90}}",
+    "emptySearchRate": "Suchen ohne Treffer",
+    "perTool": "Aufrufe nach Tool",
+    "colTool": "Tool-Name",
+    "colCalls": "Aufrufe",
+    "colSchemaInvalid": "Ungültige Eingabe",
+    "colSearched": "Per Suche gefunden",
+    "colAlwaysLoaded": "Immer geladen",
+    "colLoadedEarlier": "Früher geladen",
+    "colUnattributed": "Nicht zugeordnet",
+    "schemaInvalidValue": "{{invalid}} ({{rate}})",
+    "discoveredNotCalled": "Gefunden, aber nie aufgerufen",
+    "discoveredNotCalledHint": "Tools, die die Suche geliefert hat, die Breeze AI aber nie aufgerufen hat. Die Beschreibung verspricht möglicherweise etwas, das das Tool nicht leistet.",
+    "colTimesFound": "Anzahl Funde",
+    "topEmptyQueries": "Häufigste Suchen ohne Treffer",
+    "colQuery": "Suchanfrage",
+    "colCount": "Anzahl",
+    "hintCandidates": "Kandidaten für Suchhinweise",
+    "hintCandidatesHint": "Wörter aus Suchen ohne Treffer, die in keinem Suchhinweis eines Tools vorkommen.",
+    "colWord": "Wort",
+    "neverDiscovered": "Nie per Suche gefunden ({{total}})",
+    "empty": "In diesem Zeitraum gibt es keine Tool-Suchen oder Tool-Aufrufe.",
+    "chooseOrg": "Wählen Sie eine Organisation aus, um ihren Bericht zur Tool-Erkennung zu sehen.",
+    "error": "Die Daten zur Tool-Erkennung konnten nicht geladen werden.",
+    "timeout": "Das Erstellen des Berichts zur Tool-Erkennung hat zu lange gedauert. Versuchen Sie es erneut oder wählen Sie einen kürzeren Zeitraum.",
+    "retry": "Erneut versuchen"
   },
   "aiRiskApprovalHistoryFeed": {
     "all2": "Alle",
@@ -967,7 +1001,7 @@
     "threat": "Bedrohung",
     "total": "Insgesamt",
     "trojan": "Trojaner",
-    "vulnerabilities": "Schwachstellen",
+    "vulnerabilities": "Bedrohungen",
     "severityFilterLabel": "Schweregrad",
     "statusFilterLabel": "Bedrohungsstatus",
     "categoryFilterLabel": "Kategorie"
@@ -2417,6 +2451,14 @@
       "created": "Erstellt",
       "expires": "Läuft ab",
       "actions": "Aktionen"
+    },
+    "baselineState": {
+      "changed": "Die Baseline wurde seit dieser Anfrage geändert. Stellen Sie eine neue Anfrage, um die aktuellen Einstellungen anzuwenden.",
+      "notRecorded": "Diese Anfrage enthält nicht die Baseline-Einstellungen, für die sie gilt. Stellen Sie eine neue Anfrage."
+    },
+    "recordedSettings": {
+      "summary": "Erfasste Einstellungen ({{count}})",
+      "target": "Betriebssystem: {{osType}} · Profil: {{profile}}"
     }
   },
   "securityScansPage": {
@@ -2839,5 +2881,46 @@
       "deletePolicy": "Richtlinie {{name}} löschen",
       "togglePolicyActive": "Aktiv: {{name}}"
     }
+  },
+  "secondFactorStepUp": {
+    "heading": "Zweiten Faktor bestätigen",
+    "introRecoveryKeyReveal": "Zum Anzeigen dieses Wiederherstellungsschlüssels ist eine erneute Prüfung des zweiten Faktors erforderlich.",
+    "introRecoveryCredentialMint": "Zum Erstellen dieser Wiederherstellungsberechtigung ist eine erneute Prüfung des zweiten Faktors erforderlich.",
+    "ssoNote": "Verwenden Sie einen Faktor Ihres Breeze-Kontos. Eine Anmeldung über Single Sign-On zählt nicht als diese Prüfung.",
+    "code": "Authentifizierungscode",
+    "smsCode": "SMS-Code",
+    "sendSms": "Code senden",
+    "smsSent": "Ein Code wurde an Ihr Telefon gesendet.",
+    "smsSendFailed": "Der Code konnte nicht gesendet werden. Versuchen Sie es in einigen Minuten erneut.",
+    "passkey": "Sie werden aufgefordert, Ihren Passkey zu verwenden.",
+    "enrollIntro": "Dafür ist ein zweiter Faktor in Ihrem Konto erforderlich, und es ist noch keiner eingerichtet. Richten Sie in Ihrem Profil eine Authentifizierungs-App oder einen Passkey ein und wählen Sie dann „Erneut versuchen“.",
+    "noUsableFactor": "Ihr Konto hat keinen zweiten Faktor, den diese Abfrage verwenden kann. Richten Sie in Ihrem Profil eine Authentifizierungs-App oder einen Passkey ein und wählen Sie dann „Erneut versuchen“.",
+    "enrollLink": "Zwei-Faktor-Authentifizierung einrichten",
+    "enrollStillRequired": "Ihr Konto hat noch keinen zweiten Faktor. Richten Sie einen ein und versuchen Sie es dann erneut.",
+    "failed": "Die Überprüfung wurde nicht akzeptiert. Versuchen Sie es erneut.",
+    "unavailable": "Die Überprüfung konnte nicht gestartet werden. Versuchen Sie es erneut.",
+    "useAnotherMethod": "Andere Methode verwenden",
+    "methodPasskey": "Ihren Passkey verwenden",
+    "methodCode": "Code aus der Authentifizierungs-App verwenden",
+    "methodSms": "SMS-Code verwenden"
+  },
+  "pamRemediationApproval": {
+    "device": "Gerät",
+    "script": "Skript",
+    "action": "Aktion",
+    "runAs": "Ausgeführt als",
+    "parameters": "Parameter",
+    "variables": "Variablen (Version)",
+    "variableNotSet": "nicht gesetzt",
+    "coverage": "Die Genehmigung gilt genau hierfür. Jede spätere Änderung erfordert eine neue Genehmigung.",
+    "values": "Werte, die das Skript erhält",
+    "sourceRuntime": "Vorschlag",
+    "sourceTenantVariable": "Mandantenvariable",
+    "sourceDeviceCustomField": "benutzerdefiniertes Gerätefeld",
+    "sourceBuiltin": "Geräteangabe",
+    "sourceTenantSecret": "Geheimnis",
+    "secretHidden": "verborgen (Geheimnis)",
+    "variableWithheld": "durch die Mandantenvariable gesetzt",
+    "stale": "Diese Anfrage passt nicht mehr zum Vorschlag, seinem Skript oder einem gelesenen Wert. Eine Genehmigung lässt sie nicht ausführen; fordern Sie eine neue Anfrage an."
   }
 }

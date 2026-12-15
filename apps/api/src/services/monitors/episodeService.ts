@@ -25,6 +25,7 @@ import { db } from '../../db';
 import { monitorDefinitions, monitorDeviceState, monitorEpisodes } from '../../db/schema';
 import type { MonitorDefinitionRow } from '../../db/schema';
 import type { MonitorResponseOutcome } from '../../db/schema/monitorEpisodes';
+import { noteAlertOutboxStaged } from '../alertOutboxStaging';
 
 export type MonitorObservation = 'breach' | 'ok' | 'unknown';
 
@@ -146,6 +147,18 @@ export async function recordRecoveryObservation(
 }
 
 export async function recordMonitorEvaluation(
+  input: RecordEvaluationInput,
+): Promise<RecordEvaluationResult> {
+  const result = await recordMonitorEvaluationInTx(input);
+  // #13616 — a subject monitor's escalation alert is raised by the outbox
+  // drain (`stagePendingSubjectEscalations`), so the evaluate-device job must
+  // drain after a new latch, or while an earlier latch's escalation alert has
+  // not been raised yet.
+  if (result.latched || result.needsEscalationAlert) noteAlertOutboxStaged();
+  return result;
+}
+
+async function recordMonitorEvaluationInTx(
   input: RecordEvaluationInput,
 ): Promise<RecordEvaluationResult> {
   const now = input.now ?? new Date();

@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import { bootstrapFromCfAccessRedirectDetailed, ensureSessionPermissions, bootstrapFromSsoCode, markSsoExchangeFailed, restoreAccessTokenFromCookieDetailed, setThrottleMaskMounted, settleSsoLoginGate, SSO_EXCHANGE_FAILED_LOGIN_PATH, useAuthStore } from '../../stores/auth';
+import { apiLogout, apiPrepareCfTerminalLogout, beginSessionReconnect, bootstrapFromCfAccessRedirectDetailed, mintBearerForSignOut, bootstrapFromSsoCode, ensureSessionPermissions, markSsoExchangeFailed, restoreAccessTokenFromCookieDetailed, retrySessionReconnectNow, setThrottleMaskMounted, settleSsoLoginGate, SSO_EXCHANGE_FAILED_LOGIN_PATH, useAuthStore } from '../../stores/auth';
+import { verdictOfRefreshOutcome } from '../../lib/refreshVerdict';
+import { useFeaturesStore, usePartnerPreviewsForSession } from '../../stores/featuresStore';
 import { Loader2 } from 'lucide-react';
 import { navigateTo } from '../../lib/navigation';
 import * as Sentry from '@sentry/astro';
@@ -116,9 +118,32 @@ async function redirectToSsoExchangeFailed(): Promise<void> {
   }
 }
 
+type MaskSignOutResult = { kind: 'complete' } | { kind: 'navigating' } | { kind: 'partial'; message: string };
+
+/**
+ * "Sign out" on a waiting mask: the same server sign-out the header menu uses
+ * (CF Access terminal logout when it is on, apiLogout otherwise), bounded by
+ * their own timeouts. The mask shows only when the page has no access token,
+ * so one refresh is tried for a bearer first. Local state is cleared either
+ * way; `partial` means the server sign-out could not be confirmed.
+ */
+async function signOutFromMask(): Promise<MaskSignOutResult> {
+  const bearer = await mintBearerForSignOut();
+  if (useFeaturesStore.getState().cfAccessLogin?.enabled) {
+    const outcome = await apiPrepareCfTerminalLogout(bearer);
+    if (outcome.kind === 'ready') {
+      window.location.assign(outcome.navigationUrl);
+      return { kind: 'navigating' };
+    }
+    return { kind: 'partial', message: outcome.message };
+  }
+  const outcome = await apiLogout(bearer);
+  return outcome.kind === 'complete' ? { kind: 'complete' } : { kind: 'partial', message: outcome.message };
+}
+
 export default function AuthOverlay() {
   const { t } = useTranslation('auth');
-  const { isAuthenticated, isLoading, tokens, sessionExpiredReason, authThrottledUntil } = useAuthStore();
+  const { isAuthenticated, isLoading, tokens, sessionExpiredReason, authThrottledUntil, authReconnectAt } = useAuthStore();
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -139,7 +164,7 @@ export default function AuthOverlay() {
   const [redirectTarget, setRedirectTarget] = useState<'/login' | '/login?error=cf-access' | null>(null);
 
   function requestLoginRedirect(target: '/login' | '/login?error=cf-access' = '/login') {
-    if (redirectTargetRef.current || useAuthStore.getState().sessionExpiredReason) return;
+    if (maskSignOutRef.current || redirectTargetRef.current || useAuthStore.getState().sessionExpiredReason) return;
     // Claim synchronously: the state update below reruns the recovery effect.
     redirectTargetRef.current = target;
     setRedirectTarget(target);
@@ -147,6 +172,29 @@ export default function AuthOverlay() {
       // Keep the ordinary full-page link available if the router cannot navigate.
     });
   }
+  // A sign-out started from a waiting mask. While set, this component owns the
+  // navigation: the redirect branch and the safety net stay dormant so a
+  // partial sign-out's message is not replaced by a bare /login.
+  const [maskSignOut, setMaskSignOut] = useState<null | { phase: 'pending' } | { phase: 'partial'; message: string }>(null);
+  const maskSignOutRef = useRef(false);
+
+  const handleMaskSignOut = () => {
+    if (maskSignOutRef.current && maskSignOut?.phase === 'pending') return;
+    maskSignOutRef.current = true;
+    setMaskSignOut({ phase: 'pending' });
+    void signOutFromMask()
+      .catch((): MaskSignOutResult => ({
+        kind: 'partial',
+        message: 'Your local session was cleared, but server sign-out could not be confirmed.',
+      }))
+      .then((result) => {
+        if (result.kind === 'complete') {
+          void navigateTo('/login', { replace: true });
+        } else if (result.kind === 'partial') {
+          setMaskSignOut({ phase: 'partial', message: result.message });
+        }
+      });
+  };
 
   useEffect(() => {
     // Give the store time to rehydrate from localStorage
@@ -162,6 +210,8 @@ export default function AuthOverlay() {
   useEffect(() => {
     const safetyTimer = setTimeout(() => {
       const state = useAuthStore.getState();
+      // A mask's sign-out owns the navigation.
+      if (maskSignOutRef.current) return;
       // CONSTRAINT: same invariant as the redirect branch below — once
       // `handleSessionExpired` owns the navigation this must stay dormant, or
       // its soft nav races the hard redirect and drops `next`/`reason`.
@@ -176,6 +226,9 @@ export default function AuthOverlay() {
       // reflects the wait; the auth store (not this timer) owns automatic
       // recovery (#3984).
       if (state.authThrottledUntil && state.authThrottledUntil > Date.now()) return;
+      // Same for a refresh that gave no verdict (#13507): the store keeps
+      // reconnecting for as long as the tab is visible.
+      if (state.authReconnectAt !== null) return;
       if (!state.isAuthenticated || !state.tokens?.accessToken) {
         requestLoginRedirect();
       }
@@ -333,12 +386,17 @@ export default function AuthOverlay() {
         // why the page is waiting and retries when the window elapses.
         if (outcome === 'throttled') return;
 
-        if (outcome === 'transient') {
-          setRecoveryUnavailable(true);
+        // Any other answer without a verdict (a 503, no answer at all: #13507)
+        // keeps the session too. The store reconnects with capped backoff and
+        // the reconnecting mask below shows it.
+        const verdict = verdictOfRefreshOutcome(outcome);
+        if (verdict === 'no_verdict') {
+          beginSessionReconnect();
           return;
         }
-        recoveryOwnsNavigation.current = false;
-        if (outcome === 'auth-failed' || outcome === 'origin-rejected') {
+
+        if (verdict === 'refused') {
+          recoveryOwnsNavigation.current = false;
           requestLoginRedirect();
         }
       });
@@ -358,12 +416,12 @@ export default function AuthOverlay() {
     // redirect and, when it wins, lands the user on a bare /login with no
     // notice and no deep link. `sessionExpiredReason` is the flag that the
     // expiry flow is in progress — never drop this guard.
-    if (!isAuthenticated && !sessionExpiredReason) {
+    if (!isAuthenticated && !sessionExpiredReason && maskSignOut === null) {
       requestLoginRedirect();
     }
 
     return () => { cancelled = true; };
-  }, [isAuthenticated, isLoading, isChecking, tokens, recoverAttempted, isRecovering, recoveryUnavailable, cfBootstrapAttempted, ssoBootstrapAttempted, sessionExpiredReason]);
+  }, [isAuthenticated, isLoading, isChecking, tokens, recoverAttempted, isRecovering, cfBootstrapAttempted, ssoBootstrapAttempted, sessionExpiredReason, maskSignOut, recoveryUnavailable]);
 
   // #9927 / #9586: a session whose stored user has no permission list (signup
   // auto-login, forced-MFA hand-off, a blob persisted before /users/me
@@ -375,6 +433,10 @@ export default function AuthOverlay() {
     if (isLoading || !isAuthenticated || !hasAccessToken || !permissionsUnknown) return;
     void ensureSessionPermissions();
   }, [isLoading, isAuthenticated, hasAccessToken, permissionsUnknown, sessionGeneration]);
+
+  // #13604: the partner's preview features, read once per signed-in identity from the shell, so
+  // the preview hint cookie is written on the first page after sign-in whatever that page is.
+  usePartnerPreviewsForSession(!isLoading && isAuthenticated && hasAccessToken);
 
   // Authenticated with token — fade out then unmount
   const shouldHide = !isChecking && !isLoading && isAuthenticated && !!tokens?.accessToken;
@@ -393,6 +455,49 @@ export default function AuthOverlay() {
   // widgets until the browser finishes the redirect. Purely cosmetic: the
   // navigation is `window.location.replace` inside `handleSessionExpired`, this
   // component must never navigate on its own.
+  // A mask's sign-out that could not be confirmed on the server: the same
+  // words the header uses for a partial sign-out.
+  if (maskSignOut?.phase === 'partial') {
+    return (
+      <section
+        data-testid="mask-signout-partial"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-background px-4"
+        aria-live="polite"
+      >
+        <div className="w-full max-w-md rounded-lg border bg-card p-6 text-center shadow-lg">
+          <h1 className="text-lg font-semibold">Signed out on this device</h1>
+          <p className="mt-2 text-sm text-muted-foreground">{maskSignOut.message}</p>
+          <div className="mt-4 flex items-center justify-center gap-4">
+            <button
+              type="button"
+              data-testid="mask-signout-retry"
+              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+              onClick={handleMaskSignOut}
+            >
+              Retry server sign-out
+            </button>
+            <button
+              type="button"
+              data-testid="mask-signout-continue"
+              className="text-sm text-muted-foreground underline underline-offset-4"
+              onClick={() => void navigateTo('/login', { replace: true })}
+            >
+              {t('common.goToSignIn', { defaultValue: 'Go to sign in' })}
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  if (maskSignOut?.phase === 'pending') {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-background">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" aria-hidden="true" />
+      </div>
+    );
+  }
+
   if (sessionExpiredReason) {
     return (
       <div
@@ -435,7 +540,14 @@ export default function AuthOverlay() {
   // (The store re-checks this same condition before it actually reloads, but
   // this branch must stay in sync with it regardless.) See #3696 review.
   if (authThrottledUntil !== null && !tokens?.accessToken) {
-    return <AuthThrottledMask retryAt={authThrottledUntil} />;
+    return <AuthThrottledMask retryAt={authThrottledUntil} onSignOut={handleMaskSignOut} />;
+  }
+
+  // Reconnecting mask (#13507): refresh gave no verdict and the page has no
+  // access token. Same placement and gate as the throttle mask, for the same
+  // reasons; the store owns the attempts.
+  if (authReconnectAt !== null && !tokens?.accessToken) {
+    return <AuthReconnectingMask nextAttemptAt={authReconnectAt} onSignOut={handleMaskSignOut} />;
   }
 
   if (recoveryUnavailable && !tokens?.accessToken) {
@@ -506,11 +618,43 @@ export default function AuthOverlay() {
  * handles `AuthThrottledError` without ever mounting this mask (e.g.
  * `ForcedMfaSetupPage`) never gets a reload it didn't ask for.
  */
-function AuthThrottledMask({ retryAt }: { retryAt: number }) {
+/**
+ * While a full-page mask is up, the page underneath is out of reach: every
+ * sibling of the mask's ancestors up to <body> becomes `inert` (no focus, no
+ * clicks, hidden from assistive tech), and focus moves to the mask's first
+ * action. Attributes this hook did not add are left alone on cleanup.
+ */
+function useMaskFocusAndInertPage(
+  maskRef: RefObject<HTMLElement | null>,
+  focusRef: RefObject<HTMLElement | null>,
+) {
+  useEffect(() => {
+    const mask = maskRef.current;
+    if (!mask) return;
+    const madeInert: Element[] = [];
+    for (let node: Element = mask; node.parentElement && node !== document.body; node = node.parentElement) {
+      for (const sibling of Array.from(node.parentElement.children)) {
+        if (sibling === node || sibling.hasAttribute('inert')) continue;
+        if (sibling.tagName === 'SCRIPT' || sibling.tagName === 'STYLE') continue;
+        sibling.setAttribute('inert', '');
+        madeInert.push(sibling);
+      }
+    }
+    focusRef.current?.focus();
+    return () => {
+      for (const el of madeInert) el.removeAttribute('inert');
+    };
+  }, [maskRef, focusRef]);
+}
+
+function AuthThrottledMask({ retryAt, onSignOut }: { retryAt: number; onSignOut: () => void }) {
   const { t } = useTranslation('auth');
   const [secondsLeft, setSecondsLeft] = useState(() =>
     Math.max(0, Math.ceil((retryAt - Date.now()) / 1000))
   );
+  const maskRef = useRef<HTMLDivElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
+  useMaskFocusAndInertPage(maskRef, retryRef);
 
   // Tells the store a mask is actually on screen to explain a reload — see
   // `throttleMaskMounted` in stores/auth.ts. Separate effect (no `retryAt`
@@ -532,6 +676,7 @@ function AuthThrottledMask({ retryAt }: { retryAt: number }) {
 
   return (
     <div
+      ref={maskRef}
       data-testid="auth-throttled-overlay"
       className="fixed inset-0 z-50 flex items-center justify-center bg-background"
     >
@@ -551,6 +696,7 @@ function AuthThrottledMask({ retryAt }: { retryAt: number }) {
         <div className="mt-4 flex items-center justify-center gap-4">
           <button
             type="button"
+            ref={retryRef}
             data-testid="auth-throttled-retry"
             className="text-sm text-primary underline underline-offset-4"
             onClick={() => window.location.reload()}
@@ -565,10 +711,91 @@ function AuthThrottledMask({ retryAt }: { retryAt: number }) {
             type="button"
             data-testid="auth-throttled-signout"
             className="text-sm text-muted-foreground underline underline-offset-4"
-            onClick={() => {
-              useAuthStore.getState().logout();
-              void navigateTo('/login', { replace: true });
-            }}
+            onClick={onSignOut}
+          >
+            {t('common.signOut', { defaultValue: 'Sign Out' })}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Shown while POST /auth/refresh gives no verdict (a 503 while the store behind
+ * it is unavailable, or no answer at all: #13507) and the page has no access
+ * token. The session is fine, so the copy says so. Pure display: the auth
+ * store schedules every attempt (capped backoff, paused while the tab is
+ * hidden); "Retry now" asks it to attempt at once.
+ */
+function AuthReconnectingMask({ nextAttemptAt, onSignOut }: { nextAttemptAt: number; onSignOut: () => void }) {
+  const { t } = useTranslation('auth');
+  const [secondsLeft, setSecondsLeft] = useState(() =>
+    Math.max(0, Math.ceil((nextAttemptAt - Date.now()) / 1000))
+  );
+  const maskRef = useRef<HTMLDivElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
+  useMaskFocusAndInertPage(maskRef, retryRef);
+
+  useEffect(() => {
+    const tick = () => setSecondsLeft(Math.max(0, Math.ceil((nextAttemptAt - Date.now()) / 1000)));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [nextAttemptAt]);
+
+  return (
+    <div
+      ref={maskRef}
+      data-testid="auth-reconnecting-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="auth-reconnecting-title"
+      aria-describedby="auth-reconnecting-status"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-background"
+    >
+      <div className="max-w-sm text-center">
+        <Loader2 className="mx-auto h-8 w-8 animate-spin text-primary" aria-hidden="true" />
+        {/* Only the title is live: the countdown below changes every second
+            and would otherwise be read out on each tick. */}
+        <p
+          id="auth-reconnecting-title"
+          data-testid="auth-reconnecting-title"
+          aria-live="polite"
+          className="mt-4 text-sm font-medium"
+        >
+          {t('common.reconnectingTitle', { defaultValue: 'Reconnecting to the server' })}
+        </p>
+        <p
+          data-testid="auth-reconnecting-countdown"
+          aria-hidden="true"
+          className="mt-2 text-sm text-muted-foreground"
+        >
+          {t('common.reconnectingBody', {
+            count: secondsLeft,
+            defaultValue: "You're still signed in. Trying again in {{count}}s…",
+          })}
+        </p>
+        <p id="auth-reconnecting-status" data-testid="auth-reconnecting-status" className="sr-only">
+          {t('common.reconnectingStatus', {
+            defaultValue: "You're still signed in. We'll keep trying to reconnect.",
+          })}
+        </p>
+        <div className="mt-4 flex items-center justify-center gap-4">
+          <button
+            type="button"
+            ref={retryRef}
+            data-testid="auth-reconnecting-retry"
+            className="text-sm text-primary underline underline-offset-4"
+            onClick={() => retrySessionReconnectNow()}
+          >
+            {t('common.refreshThrottledRetry', { defaultValue: 'Retry now' })}
+          </button>
+          <button
+            type="button"
+            data-testid="auth-reconnecting-signout"
+            className="text-sm text-muted-foreground underline underline-offset-4"
+            onClick={onSignOut}
           >
             {t('common.signOut', { defaultValue: 'Sign Out' })}
           </button>

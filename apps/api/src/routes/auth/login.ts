@@ -8,11 +8,12 @@ import {
   verifyToken,
   verifyPassword,
   rateLimiter,
+  refundRateLimitEntries,
   loginLimiter,
   getRefreshRateLimit,
   getRefreshRateWindowSeconds,
   getRedis,
-  isRefreshTokenJtiRevoked,
+  lookupRefreshTokenJti,
   revokeAllUserTokens,
   revokeRefreshTokenJti,
   markRefreshTokenJtiRotated,
@@ -46,7 +47,7 @@ import { advanceUserEpochs } from '../../services/authLifecycle';
 import { resolveNoFactorSessionMfa } from '../../services/mfaAssuranceSource';
 import { performOrdinaryTerminalLogout } from '../../services/terminalLogout';
 import { getEmailService } from '../../services/email';
-import { createHash } from 'crypto';
+import { issuePasswordResetGrant } from '../../services/passwordResetGrant';
 import { authMiddleware } from '../../middleware/auth';
 import { createAuditLogAsync } from '../../services/auditService';
 import { recordFailedLogin } from '../../services/anomalyMetrics';
@@ -195,21 +196,22 @@ export async function notifyAccountLocked(
     // SR2-08: same generation+email envelope as /forgot-password. Pre-auth
     // path (no ambient DB context) — wrap the epoch advance in the system
     // context, same reasoning as /forgot-password.
-    const resetToken = nanoid(48);
-    const tokenHash = createHash('sha256').update(resetToken).digest('hex');
+    // The grant is sealed by the API (services/passwordResetGrant.ts), the
+    // same writer the forgot-password worker uses. Without Redis the link
+    // carries a token that names no grant, exactly as before.
+    let resetToken = nanoid(48);
     const redis = getRedis();
     if (redis) {
       const gen = await withSystemDbAccessContext(() =>
         db.transaction(async (tx) => advanceUserEpochs(tx, user.id, { passwordReset: true }))
       );
-      const envelope = {
+      resetToken = await issuePasswordResetGrant(redis, {
         userId: user.id,
         passwordResetEpoch: gen.passwordResetEpoch,
         // The lockout path only has the user's live email (not a
         // request-supplied address) — this is always the current one.
         email: user.email.toLowerCase(),
-      };
-      await redis.setex(`reset:${tokenHash}`, 3600, JSON.stringify(envelope));
+      });
     }
     const appBaseUrl = (process.env.DASHBOARD_URL || process.env.PUBLIC_APP_URL || 'http://localhost:4321').replace(/\/$/, '');
     const resetUrl = `${appBaseUrl}/reset-password?token=${encodeURIComponent(resetToken)}`;
@@ -844,6 +846,14 @@ loginRoutes.post('/logout', authMiddleware, async (c) => {
   return c.json({ success: true });
 });
 
+class RefreshRateLimitStoreUnavailable extends Error {}
+
+function refreshStoreUnavailable(c: Context) {
+  recordFailedLogin('refresh_store_unavailable');
+  c.header('Retry-After', '1');
+  return c.json({ error: 'Service temporarily unavailable' }, 503);
+}
+
 // Refresh token
 loginRoutes.post('/refresh', async (c) => {
   const refreshToken = resolveRefreshToken(c);
@@ -923,12 +933,11 @@ loginRoutes.post('/refresh', async (c) => {
   // an operator at ten page views per minute AND let one wedged tab starve the
   // same person's other devices (#3696).
   const e2eMode = process.env.E2E_MODE === '1' || process.env.E2E_MODE === 'true';
+  const redis = e2eMode ? null : getRedis();
+  const refreshRateKey = `refresh:fam:${payload.fam}`;
+  let admittedEntries: string[] | undefined;
   if (!e2eMode) {
-    const redis = getRedis();
-    if (!redis) {
-      return c.json({ error: 'Service temporarily unavailable' }, 503);
-    }
-    const refreshRateKey = `refresh:fam:${payload.fam}`;
+    if (!redis) return refreshStoreUnavailable(c);
     const refreshRateCheck = await rateLimiter(
       redis,
       refreshRateKey,
@@ -939,8 +948,15 @@ loginRoutes.post('/refresh', async (c) => {
       // advertise below is unhonourable: it is derived from the OLDEST entry,
       // so a client that waits exactly that long can still be rejected by its
       // own queued-up rejections and be pushed further out each time (#3696).
-      { refundOnReject: true }
-    );
+      {
+        refundOnReject: true,
+        onStoreUnavailable: cause => { throw new RefreshRateLimitStoreUnavailable('Refresh limiter unavailable', { cause }); },
+      }
+    ).catch(error => {
+      if (error instanceof RefreshRateLimitStoreUnavailable) return null;
+      throw error;
+    });
+    if (!refreshRateCheck) return refreshStoreUnavailable(c);
     if (!refreshRateCheck.allowed) {
       // Clamp to >=1: `resetAt` can round to 0 when the oldest entry in the
       // sliding window is about to age out, and a `Retry-After: 0` reads as
@@ -959,6 +975,7 @@ loginRoutes.post('/refresh', async (c) => {
         retryAfter
       }, 429);
     }
+    admittedEntries = refreshRateCheck.entries;
   }
 
   // Task 7: the family id comes from the verified JWT claim (`fam`) — it's
@@ -967,12 +984,15 @@ loginRoutes.post('/refresh', async (c) => {
   // carries a family and the Redis jti→family fallback is no longer needed.
   const familyId: string = payload.fam;
 
-  // Reuse detection also fails closed when the JTI lookup is unavailable.
-  // Outside rotation grace, attempt family revocation, audit the per-store
-  // acknowledgements, and deny this refresh. Do not equate denial of this
-  // request with durable family containment after failed writes.
-  const jtiAlreadyRevoked = await isRefreshTokenJtiRevoked(payload.jti);
-  if (jtiAlreadyRevoked) {
+  const jtiStatus = await lookupRefreshTokenJti(payload.jti);
+  if (jtiStatus === 'unavailable') {
+    if (admittedEntries?.length) {
+      // Start the refund before responding and keep the retry deadline independent of Redis.
+      void refundRateLimitEntries(redis, refreshRateKey, admittedEntries).catch(() => {});
+    }
+    return refreshStoreUnavailable(c);
+  }
+  if (jtiStatus === 'revoked') {
     // Distinguish a benign concurrent/double-fired refresh from a true
     // token-reuse attack. The same cookie replayed within seconds of its own
     // legitimate rotation (multiple tabs sharing the cookie jar, the periodic
@@ -996,9 +1016,7 @@ loginRoutes.post('/refresh', async (c) => {
       resourceId: familyId,
       details: {
         replayedJti: payload.jti,
-        // Preserve the established action/JTI fields for audit consumers, but
-        // the fail-closed JTI lookup also returns true on an unavailable store.
-        detection: 'revoked_or_unavailable',
+        detection: jtiStatus,
         familyRevocation,
         reason: familyRevocation.database === 'confirmed'
           ? 'Refresh token rejected outside rotation grace; durable family revocation confirmed'

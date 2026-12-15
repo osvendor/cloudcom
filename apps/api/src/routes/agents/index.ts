@@ -1,11 +1,13 @@
 import { nativeTargetEnrollmentRoutes } from './nativeTarget';
 import { Hono } from 'hono';
 import { agentAuthMiddleware } from '../../middleware/agentAuth';
+import { requireAgentContext } from '../../middleware/requireAgentRole';
 import { downloadRoutes } from './download';
 import { enrollmentRoutes } from './enrollment';
 import { isolationVerifyRoutes } from './isolationVerify';
 import { heartbeatRoutes } from './heartbeat';
 import { uninstallIntentRoutes } from './uninstallIntent';
+import { assistCredentialRoutes } from './assistCredentials';
 import { attestationRoutes } from './attestation';
 import { commandsRoutes } from './commands';
 import { pamObservationRoutes } from './pamObservations';
@@ -92,9 +94,15 @@ agentRoutes.route('/', rebindRoutes);
 // Mount enrollment
 agentRoutes.route('/', enrollmentRoutes);
 
+// Every route mounted below needs an authenticated agent. A request the skip
+// above let through (a reserved first segment such as `enroll`) that no public
+// route answered stops here, before any of them reads its body.
+agentRoutes.use('/:id/*', requireAgentContext);
+
 // Mount all `:id/*` routes
 agentRoutes.route('/', heartbeatRoutes);
 agentRoutes.route('/', uninstallIntentRoutes);
+agentRoutes.route('/', assistCredentialRoutes);
 agentRoutes.route('/', attestationRoutes);
 agentRoutes.route('/', commandsRoutes);
 agentRoutes.route('/', pamObservationRoutes);
