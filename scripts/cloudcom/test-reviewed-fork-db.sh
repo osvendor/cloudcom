@@ -7,7 +7,7 @@ export BREEZE_TEST_PG_CONTAINER="${project}-postgres" BREEZE_TEST_REDIS_CONTAINE
 export NODE_ENV=test DATABASE_URL=postgresql://breeze_test:breeze_test@localhost:55436/breeze_test
 export DATABASE_URL_APP=postgresql://breeze_app:breeze_test@localhost:55436/breeze_test
 export BREEZE_TEST_DB_URL="$DATABASE_URL" BREEZE_APP_DB_PASSWORD=breeze_test POSTGRES_PASSWORD=breeze_test
-export REDIS_URL=redis://localhost:56383
+export REDIS_URL=redis://:breeze_test@localhost:56383
 export POLICY_PLAN_TEST_DATABASE_URL="$DATABASE_URL" DEVICE_IDENTITY_TEST_URL="$DATABASE_URL" CLOUDCOM_GUARD_TEST_REDIS_URL="$REDIS_URL"
 export JWT_SECRET=test-jwt-secret-must-be-at-least-32-characters-long APP_ENCRYPTION_KEY=test-app-encryption-key-at-least-32-chars-long!! APP_ENCRYPTION_KEY_ID=test-key-1
 cleanup() { docker compose --project-name "$project" -f docker-compose.test.yml down -v --remove-orphans; }

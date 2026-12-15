@@ -11,6 +11,7 @@ import { resolveWakeAvailability, WAKE_LOOKUP_FAILED_AVAILABILITY } from '../../
 import { onboardingServerUrl } from '../../services/onboardingServerUrl';
 import { invalidateOrgDeviceCount } from '../../services/agentOrgRateLimit';
 import { CLEARED_AGENT_CREDENTIALS } from '../../services/agentCredentialHashes';
+import { revokePrincipalTokens } from '../../services/helperPrincipalTokens';
 import { reliabilityProvisionalSql } from '../../services/reliabilityBaselineQueries';
 import {
   devices,
@@ -101,7 +102,7 @@ import { decommissionDeviceInTransaction } from '../../services/deviceDecommissi
 import { NetworkIsolationUnresolvedError } from '../../services/networkIsolation/lifecycle';
 import { getDeviceUninstallStatus } from '../../services/deviceUninstallState';
 import { getGlobalEnrollmentSecret } from '../agents/enrollment';
-import { assertTtlWithinCap } from '../../services/enrollmentDefaults';
+import { assertTtlWithinCap, clampTtlToCap } from '../../services/enrollmentDefaults';
 import {
   withExtensionDeviceOrgDenormalized,
   withExtensionDeviceOrgMoveDelete,
@@ -120,6 +121,7 @@ import {
 
 
 import { notParkedDeviceCondition } from '../../services/unassignedPool/selectorPredicate';
+import { managedOrgRefusal } from '../../services/unassignedPool/protectedOrg';
 import { deriveLogShipping } from '../../services/logShippingHealth';
 import { logsNotArriving as checkLogsNotArriving } from '../../services/logsNotArriving';
 import { deriveWatchdogInstallBanner } from '../../services/watchdogInstallHealth';
@@ -183,17 +185,32 @@ import { DEVICE_HARDWARE_READ_COLUMNS } from '../../services/deviceHardwareColum
  * under different partners — the same reason recorded in the
  * orgMergeRegistry entry for this table. It is listed in
  * INTENTIONALLY_NO_ORG_ID in moveOrg.coverage.test.ts.
+ * The database's generic restamp loop re-stamped it anyway until #13040
+ * (so a cross-partner move failed with 23503 on
+ * ai_unattended_exposure_org_partner_fk, which is NOT DEFERRABLE, and a
+ * same-partner move carried the rows into the new org); it is now
+ * excluded from breeze_device_child_orgid_tables()
+ * (2027-02-05-110000-ai-unattended-exposure-device-move.sql), and a device
+ * move leaves its ledger rows with the source org and partner.
  *
- * ai_agent_fix_watches is deliberately ABSENT too (wave 6 PR 2, #3828): it
- * has both org_id and device_id columns but is cascade-deleted, not moved —
- * identical reasoning to ai_unattended_exposure above, transplanted to
- * watch history: (a) a fix-held watch's org attribution stays with the run
- * it watches, which itself never follows a device move (ai_agent_runs is
+ * ai_agent_fix_watches is deliberately ABSENT too (wave 6 PR 2, #3828,
+ * #13033): it has both org_id and device_id columns but stays with its org on
+ * a device move (and is erased with that org), never re-stamped:
+ * (a) a fix-held watch's org attribution stays with the run and the intent
+ * it watches, neither of which follows a device move (ai_agent_runs is
  * ABSENT from this same list, above), so re-stamping the watch's org_id
- * while its run stays under the old org would split one remediation's
- * story across two orgs; (b) the same (org_id, partner_id) composite FK
- * fragility applies the moment the two orgs sit under different partners.
+ * would split one remediation's story across two orgs, and for an
+ * intent-anchored watch fail with 23503 on ai_agent_fix_watches_intent_org_fk;
+ * (b) the (org_id, partner_id) composite FK would fail the moment the two
+ * orgs sit under different partners.
  * It is listed in INTENTIONALLY_NO_ORG_ID in moveOrg.coverage.test.ts.
+ * The database's generic restamp loop re-stamped it anyway until #13033;
+ * it is now excluded from breeze_device_child_orgid_tables(), and the
+ * breeze_device_moved_fix_watches trigger on devices
+ * (2027-02-02-135000-fix-watch-device-move.sql) ends any watch still live as
+ * 'inconclusive' and clears alert pointers that followed the device. The
+ * trigger covers every path (this move, the org merge and a raw UPDATE), so
+ * the move has no statement of its own for it.
  *
  * fix_outcomes is deliberately ABSENT too (AI Suggested Fixes W1): it has
  * org_id and device_id but is cascade-deleted, not moved — identical
@@ -257,6 +274,10 @@ const CORE_DEVICE_ORG_DENORMALIZED_TABLES = [
   // org_id trigger breeze_learned_networks_device_moved deletes the device's rows on a cross-org move, and it is in
   // CORE_DEVICE_ORG_MOVE_DELETE_TABLES, which the restamp loop skips.
   'learned_network_devices',
+  // Breeze Assist credentials (#13240 W04): listed for the coverage contract, but never restamped. It is in
+  // CORE_DEVICE_ORG_MOVE_DELETE_TABLES, and the BEFORE UPDATE OF org_id trigger
+  // breeze_helper_principal_tokens_device_moved deletes the rows on a cross-org move.
+  'helper_principal_tokens',
   'agent_health_observations', 'agent_logs', 'ai_screenshots', 'ai_sessions', 'alerts', 'asset_checkouts', 'asset_physical_placements',
   'audit_baseline_results', 'audit_policy_states',
   'automation_action_results', 'automation_run_device_results',
@@ -284,6 +305,10 @@ const CORE_DEVICE_ORG_DENORMALIZED_TABLES = [
   // #11068 — vendor update status; restamped by its composite FK's ON UPDATE
   // CASCADE (also in DEVICE_ORG_FK_CASCADE_TABLES below).
   'device_oem_update_status',
+  // #13090 — per-volume disk history and its catalog; restamped by their composite
+  // FKs' ON UPDATE CASCADE (also in DEVICE_ORG_FK_CASCADE_TABLES below).
+  'device_volume_usage_daily',
+  'device_volumes',
   // #4755 — restore-checkpoint attempt ledger; restamped by its composite FK's
   // ON UPDATE CASCADE (also in DEVICE_ORG_FK_CASCADE_TABLES below).
   'device_restore_point_attempts',
@@ -396,6 +421,9 @@ export const DEVICE_ORG_FK_CASCADE_TABLES: readonly string[] = [
   'device_oem_update_status',
   // #11242 — composite (device_id, org_id) FK ON UPDATE CASCADE.
   'device_oem_policy_side',
+  // #13090 — composite (device_id, org_id) FK ON UPDATE CASCADE on both.
+  'device_volume_usage_daily',
+  'device_volumes',
   'device_wake_attempts',
   'device_wake_status',
 ];
@@ -424,6 +452,11 @@ export const CORE_DEVICE_ORG_MOVE_DELETE_TABLES: readonly string[] = [
   // the next attachment report rebuilds the memberships in the target org. The BEFORE UPDATE OF org_id trigger
   // breeze_learned_networks_device_moved deletes them first; this loop is the fallback.
   'learned_network_devices',
+  // Breeze Assist credentials (#13240 W04): a restamp is representable but wrong. A credential is minted for one
+  // org and must not follow the device into another (spec §4: revoked on a device move). The BEFORE UPDATE OF
+  // org_id trigger breeze_helper_principal_tokens_device_moved deletes them first; this loop is the fallback.
+  // Reviewed exception in moveOrg.coverage.test.ts (MOVE_DELETE_WITHOUT_SOURCE_ORG_FK).
+  'helper_principal_tokens',
   // #11736: (config_id, org_id) names a SOURCE-org backup config, so a restamp would 23503; the device's moved
   // snapshots re-hydrate and build a new checkpoint in the target org. The header is excluded from
   // breeze_device_child_orgid_tables(), so the database never restamps it. The AFTER UPDATE OF org_id trigger
@@ -468,6 +501,7 @@ export const CUSTOM_ORG_REWRITE_TABLES = [
   'ticket_parts',
   'ticket_alert_links',
   'ticket_outbox',
+  'assist_requests',
   'ticket_attachments',
   'ticket_email_links',
   // ticket_checklist_items (#5783 W01): rewritten through the tickets join,
@@ -679,6 +713,10 @@ coreRoutes.post(
     if (!orgId) {
       return c.json({ error: 'Organization ID required. Provide orgId query parameter.' }, 400);
     }
+    // No key in an org Breeze manages (a partner member's only reachable org
+    // can be the partner's Quick Support org): it would enroll devices there.
+    const managedOrg = await managedOrgRefusal(orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
 
     // This convenience route chooses a site on the caller's behalf. An empty
     // allowlist is therefore an explicit denial, not permission to fall back
@@ -762,8 +800,10 @@ coreRoutes.post(
       siteId = site.id;
     }
 
+    // An omitted TTL takes the shared default, bounded by the partner cap (the
+    // same clamp the console key-create route applies to its default).
     const ttlMinutes = explicitTtlMinutes
-      ?? envInt('ENROLLMENT_KEY_DEFAULT_TTL_MINUTES', 60 * 24 * 30);
+      ?? await clampTtlToCap(orgId, envInt('ENROLLMENT_KEY_DEFAULT_TTL_MINUTES', 60 * 24 * 30));
 
     const key = `enroll_${randomBytes(24).toString('hex')}`;
     const keyHash = hashEnrollmentKey(key);
@@ -2214,6 +2254,10 @@ coreRoutes.post(
       })
       .where(eq(devices.id, deviceId))
       .returning();
+
+    if (!updated) return c.json({ error: 'Device not found' }, 404);
+    // The device update holds the mint lock through this request transaction.
+    await revokePrincipalTokens(updated.id, { reason: 'rotated' });
 
     // The DB generation check in agentWs is cluster-authoritative; this local
     // close is the low-latency path for a socket owned by this API instance.

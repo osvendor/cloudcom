@@ -31,6 +31,10 @@ export * from './googleDwdScopes';
 // alert resolution reasons. Leaf module, no imports.
 export * from './fixMemory';
 
+// The reason an approval decide's expiry answer names when the request's
+// target was removed. Leaf module, no imports.
+export * from './approvalDecideRefusals';
+
 // Shared AI connection kind lists for registry and gateway dispatch.
 export * from './aiConnectionKinds';
 
@@ -214,3 +218,6 @@ export * from './oauthErrorPage';
 // DR plan group step types + case-insensitive normaliser, shared by the plan
 // editor and the execution dispatcher (#11856). Leaf module, no imports.
 export * from './drStepTypes';
+// Headers the portal adds to its server-side API calls so the API can charge
+// them to the end client's address. Leaf module, no imports.
+export * from './ssrClientHeaders';

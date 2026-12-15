@@ -176,7 +176,7 @@ jobs:
           BREEZE_TEST_DB_URL: postgresql://breeze_test:breeze_test@localhost:55434/breeze_test
           BREEZE_APP_DB_PASSWORD: breeze_test
           POSTGRES_PASSWORD: breeze_test
-          REDIS_URL: redis://localhost:56381
+          REDIS_URL: redis://:breeze_test@localhost:56381
           JWT_SECRET: test-jwt-secret-must-be-at-least-32-characters-long
           APP_ENCRYPTION_KEY: test-app-encryption-key-at-least-32-chars-long!!
           APP_ENCRYPTION_KEY_ID: test-key-1

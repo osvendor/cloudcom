@@ -33,6 +33,7 @@ const { dbMock, resultsQueue, captureExceptionMock, resolveMonitorsForDeviceMock
     dbMock: {
       select: vi.fn(() => ({
         from: () => ({
+          innerJoin: () => ({ where: () => chain() }),
           where: () => chain(),
         }),
       })),
@@ -59,7 +60,7 @@ vi.mock('drizzle-orm', () => ({
   desc: (col: unknown) => ({ op: 'desc', col }),
 }));
 
-vi.mock('../db', () => ({ db: dbMock, withSystemDbAccessContext: (fn: () => unknown) => fn() }));
+vi.mock('../db', () => ({ db: dbMock, withDbTransaction: (fn: () => unknown) => fn(), withSystemDbAccessContext: (fn: () => unknown) => fn() }));
 
 vi.mock('../db/schema', () => ({
   alerts: { id: 'alerts.id' },
@@ -83,6 +84,7 @@ vi.mock('../db/schema', () => ({
   organizations: { id: 'organizations.id', partnerId: 'organizations.partnerId' },
   sites: {},
   configPolicyAlertRules: {},
+  monitorDeviceState: { monitorId: 'monitorId', currentEpisodeId: 'currentEpisodeId', deviceId: 'deviceId' },
   monitorDefinitions: { id: 'monitor_definitions.id' },
 }));
 
@@ -257,11 +259,14 @@ describe('alert evaluation hierarchy reuse', () => {
 
   it('passes the same current hierarchy to maintenance and monitor resolution', async () => {
     resolveMonitorsForDeviceMock.mockResolvedValue({ kind: 'resolved', monitors: [] });
-    resultsQueue.push([]); // no rules; no further device/template lookup
+    resultsQueue.push([{ orgStatus: 'active', orgType: 'customer', isEphemeral: false }]);
+    resultsQueue.push([]); // no rules
+    resultsQueue.push([]); // no open monitor episodes
     expect(await evaluateDeviceAlerts(DEVICE_ID, { hierarchy: HIERARCHY })).toEqual([]);
     expect(resolveMaintenanceConfigForDevice).toHaveBeenLastCalledWith(DEVICE_ID, { hierarchy: HIERARCHY });
     expect(resolveMonitorsForDeviceMock).toHaveBeenLastCalledWith(DEVICE_ID, dbMock, { hierarchy: HIERARCHY });
-    expect(dbMock.select).toHaveBeenCalledTimes(1);
+    expect(dbMock.select).toHaveBeenCalledTimes(3);
+    expect(resultsQueue).toEqual([]);
   });
 
   it('rejects another device hierarchy before database or resolver work', async () => {

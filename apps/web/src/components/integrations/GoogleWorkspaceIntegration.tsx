@@ -16,6 +16,7 @@ import { formatDateTime } from "@/lib/dateTimeFormat";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
+import MaturityBadge from "../shared/MaturityBadge";
 
 type Connection = {
   connected: boolean;
@@ -304,6 +305,7 @@ export default function GoogleWorkspaceIntegration() {
       {!oauthConnected && <div className="rounded-xl border bg-card p-6 shadow-xs">
         <h2 className="text-lg font-semibold">
           {t("googleWorkspaceIntegration.connection")}
+          <MaturityBadge feature="google_workspace" className="ml-2 align-middle" />
         </h2>
         <p className="mb-4 text-sm text-muted-foreground">
           {t("googleWorkspaceIntegration.pasteTheServiceAccountJSONKeyAndThe")}

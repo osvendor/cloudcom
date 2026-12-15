@@ -11,7 +11,7 @@ beforeEach(() => {
   window.history.replaceState({}, '', '/devices');
   auth.useAuthStore.setState({ isAuthenticated: true, isLoading: false, tokens: null, sessionExpiredReason: null, authThrottledUntil: null });
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); auth.stopSessionReconnect(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 it('keeps a slow refresh on the same page past both the fetch and safety deadlines, then accepts late completion', async () => {
   let resolve!: (value: 'restored') => void;
@@ -28,17 +28,16 @@ it('keeps a slow refresh on the same page past both the fetch and safety deadlin
   expect(screen.queryByText(/Session recovery is taking longer/)).toBeNull();
 });
 
-it('preserves retryable recovery without another login and retries only on request', async () => {
-  const restore = vi.spyOn(auth, 'restoreAccessTokenFromCookieDetailed').mockResolvedValue('transient');
+it('keeps the session and offers a manual retry during automatic backoff', async () => {
+  vi.spyOn(auth, 'restoreAccessTokenFromCookieDetailed').mockResolvedValue('transient');
+  const retry = vi.spyOn(auth, 'retrySessionReconnectNow').mockImplementation(() => {});
   render(<AuthOverlay />);
   await act(async () => { await vi.advanceTimersByTimeAsync(60); });
-  await act(async () => { await vi.advanceTimersByTimeAsync(12_000); });
-  expect(screen.getByRole('button', { name: 'Retry session recovery' })).toBeInTheDocument();
+  expect(screen.getByRole('dialog', { name: 'Reconnecting to the server' })).toBeInTheDocument();
   expect(auth.useAuthStore.getState().isAuthenticated).toBe(true);
-  expect(navigateTo).not.toHaveBeenCalled();
-  expect(restore).toHaveBeenCalledTimes(1);
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry session recovery' })); });
-  expect(restore).toHaveBeenCalledTimes(2);
+  expect(auth.useAuthStore.getState().authReconnectAt).not.toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry now' }));
+  expect(retry).toHaveBeenCalledTimes(1);
   expect(navigateTo).not.toHaveBeenCalled();
 });
 

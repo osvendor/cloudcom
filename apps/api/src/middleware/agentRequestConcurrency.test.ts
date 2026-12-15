@@ -34,7 +34,7 @@ it('rejects invalid capacity settings rather than silently accepting NaN or unbo
 
 it('allows only the reserved config lane past a busy agent FIFO while preserving auth and its single slot', async () => {
   const app = new Hono();
-  app.use('*', agentAdmission(() => ({ mode: 'enforce', decide: () => ({ action: 'shed', reason: 'level', retryAfterSec: 30 }) }), createUnifiConfigBudget(() => 0)));
+  app.use('*', agentAdmission(() => ({ mode: 'enforce', decide: () => ({ action: 'shed', reason: 'level', retryAfterSec: 30 }) }), undefined, createUnifiConfigBudget(() => 0)));
   app.use('*', agentRequestConcurrency(1));
   let releaseHeartbeat!: () => void;
   let releaseConfig!: () => void;
@@ -47,9 +47,10 @@ it('allows only the reserved config lane past a busy agent FIFO while preserving
   });
   const heartbeat = app.request(path, { method: 'POST' }); await flush();
   const configPath = path.replace('heartbeat', 'unifi-collectors');
-  const config = app.request(configPath); await flush();
+  const request = { headers: { authorization: 'Bearer brz_' + 'a'.repeat(64) } };
+  const config = app.request(configPath, request); await flush();
   expect(configStarted).toBe(true);
-  expect((await app.request(configPath)).status).toBe(503);
+  expect((await app.request(configPath, request)).status).toBe(503);
   releaseConfig(); expect((await config).status).toBe(401);
   releaseHeartbeat(); expect((await heartbeat).status).toBe(200);
 });

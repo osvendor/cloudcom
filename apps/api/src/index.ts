@@ -26,6 +26,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { securityMiddleware } from './middleware/security';
 import { exceptPathPrefix } from './middleware/pathExemption';
 import { requestPathLogger } from './middleware/requestPathLogger';
+import { notFoundResponse } from './middleware/notFoundResponse';
 import { agentAdmission } from './middleware/agentAdmission';
 import { agentRequestConcurrency } from './middleware/agentRequestConcurrency';
 import { startAdmissionControl, stopAdmissionControl } from './services/admission/admissionRuntime';
@@ -162,6 +163,7 @@ import { discoveryAssetProbeRoutes } from './routes/discoveryAssetProbe';
 import { discoveryAssetPlacementRoutes } from './routes/discoveryAssetPlacement';
 import { discoveryAssetCircuitsRoutes } from './routes/discoveryAssetCircuits';
 import { monitoringAssetMetricsRoutes } from './routes/monitoringAssetMetrics';
+import { monitoringPrintersRoutes } from './routes/monitoringPrinters';
 import { topologyRoutes } from './routes/topology';
 import { circuitRoutes } from './routes/circuits';
 import { networkBaselineRoutes } from './routes/networkBaselines';
@@ -218,6 +220,7 @@ import { aiModelsRoutes } from './routes/aiModels';
 import { aiAgentsRoutes } from './routes/aiAgents';
 import { aiArtifactRoutes } from './routes/aiArtifacts';
 import { aiAgentSchedulesRoutes } from './routes/aiAgentSchedules';
+import { aiAgentWispTrustRoutes } from './routes/aiAgentWispTrust';
 import { fleetDesignRoutes } from './routes/fleetDesign';
 import { patchPlanRoutes } from './routes/patchPlan';
 import { aiOperatorTasksRoutes } from './routes/aiOperatorTasks';
@@ -242,6 +245,7 @@ import { runEnvOpenAiBootstrapAtBoot } from './services/aiModels/envOpenAiBootst
 import { registerGatewayConnectionCheck } from './services/aiModels/gatewayConnectionState';
 import { sealUnsealedBackupProviderConfigs } from './services/backupProviderConfigBackfill';
 import { hashLegacyInstallerBootstrapTokens } from './services/installerBootstrapTokenHashBackfill';
+import { runCachedInviteSealing } from './services/cachedInviteSealing';
 import { safeErrorMessage } from './services/aiModels/safeDbError';
 import { baselineCredentialHistory } from './services/backupStorageCredentialHistory';
 import { runStartupTaskWithRetry } from './services/startupTaskRetry';
@@ -358,7 +362,7 @@ import {
 } from './jobs/agentCommandRelayWorker';
 import { shutdownAgentCommandRelayQueue } from './services/agentCommandRelay';
 import { AI_AGENTS_ENABLED, abuseSignalsEnabled, breezeRole, eventDispatchMode } from './config/env';
-import { wispEnabled } from './config/env';
+import { wispActingInputsSummary, wispEnabled } from './config/env';
 import { installWispGrantHooks } from './services/wisp/grantLifecycle';
 import { logAiAgentsSubsystemState } from './services/aiAgents/subsystemState';
 import { startPlatformModelSnapshotRefresher, warnOnUnsupportedPlatformInferenceGeo } from './services/aiModels/platformModels';
@@ -368,7 +372,8 @@ import { auditChainVerifyEnabled } from './config/auditChainVerify';
 import { getEventBus } from './services/eventBus';
 import { writeAuditEvent } from './services/auditEvents';
 import { drainAuditRetryQueue, runWithAuditRequestTracking } from './services/auditService';
-import { runShutdownPhases } from './services/shutdownPhases';
+import { drainAuditWritesForShutdown } from './services/refusalAuditAggregator';
+import { runShutdownPhases, workersShutdownPhase } from './services/shutdownPhases';
 import { drainLlmEgressQueue } from './services/llm/llmEgressRecorder';
 import { closeModelGateway } from './services/aiModels/gateway/server';
 import { CORS_MIDDLEWARE_OPTIONS } from './services/corsPolicy';
@@ -377,12 +382,12 @@ import { startTurnPreflight } from './services/system/connections/turnPreflight'
 import { initializeDatabaseForStartup } from './db/databaseStartup';
 import { observeReadOnlyProbeResult, TRANSACTION_READ_ONLY_PROBE_SQL } from './db/readOnlyDatabase';
 import { installReadOnlyLogThrottle } from './db/readOnlyLogThrottle';
+import { startDbStorageSampler, stopDbStorageSampler } from './services/dbStorageMetrics';
 import { clearPermissionCache } from './services/permissions';
 import { loadBuiltinExtensions } from './extensions/builtinExtensions';
 import { extensionContributionRegistry } from './extensions/contributionRegistry';
-import { mountExtensionGateway } from './extensions/gateway';
 import { createExtensionStateStore } from './extensions/stateStore';
-import { createEnabledGate } from './extensions/enabledGate';
+import { mountExtensionGatewayWithEnabledGate } from './extensions/enabledGate';
 import {
   attributeExtensionError,
   extensionRootsSnapshot,
@@ -410,8 +415,10 @@ import { createReadinessHandler } from './routes/readiness';
 import { startCapacityGuard, stopCapacityGuard } from './services/capacityGuard';
 import { agentRolloutLimits } from './services/agentRolloutAdmission';
 import { dbSaturationResponse } from './middleware/dbSaturationResponse';
+import { dbStatementTimeoutResponse } from './middleware/dbStatementTimeoutResponse';
 import { httpExceptionResponse } from './middleware/httpExceptionResponse';
 import { resolveReadinessTiming } from './config/readinessConfig';
+import { applyHttpServerTimeouts } from './config/httpServerTimeouts';
 
 const { db } = dbModule;
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -1131,6 +1138,8 @@ api.route('/monitoring', monitoringRoutes);
 // Metric history in its own module (routes/monitoring.ts is already 1,071
 // lines). `/assets/:id` cannot shadow `/assets/:id/metrics`.
 api.route('/monitoring', monitoringAssetMetricsRoutes);
+// Printer supplies fleet and usage reads (#13018).
+api.route('/monitoring', monitoringPrintersRoutes);
 api.route('/audit-baselines', auditBaselineRoutes);
 // #6958 D2: deeper mount first so `/software` never shadows it.
 api.route('/software/builtin-packages', softwareBuiltinPackagesRoutes);
@@ -1178,6 +1187,9 @@ api.route('/ai/models', aiModelsRoutes);
 // BEFORE /ai/agents: aiAgentsRoutes owns /:id, which would otherwise capture
 // '/schedules' as an agent id (#4189).
 api.route('/ai/agents/schedules', aiAgentSchedulesRoutes);
+// Wisp trust report (#12956 W02): BEFORE /ai/agents for the same reason —
+// aiAgentsRoutes' /:id would otherwise take 'wisp-trust' as an agent id.
+api.route('/ai/agents/wisp-trust', aiAgentWispTrustRoutes);
 api.route('/ai/agents', aiAgentsRoutes);
 // Fleet Designer (W01, #5651) — trigger/list/detail for `designer`-kind runs.
 // Distinct path prefix from '/ai/agents', so registration order relative to
@@ -1265,20 +1277,15 @@ api.route('/circuits', circuitRoutes);
 // One system-scoped state store, shared by the per-request enabled gate and the
 // built-in extension loader. The gate checks installed_extensions.enabled on
 // EVERY dispatched extension request (no cache) so an admin disabling an
-// extension takes effect fleet-wide on the next request.
+// extension takes effect fleet-wide on the next request. Agent requests read the
+// flag inside agent auth's device lookup transaction instead (#13615).
 const extensionStateStore = createExtensionStateStore();
-mountExtensionGateway(
-  app,
-  extensionContributionRegistry,
-  createEnabledGate(extensionStateStore),
-);
+mountExtensionGatewayWithEnabledGate(app, extensionContributionRegistry, extensionStateStore);
 
 app.route('/api/v1', api);
 
-// 404 handler
-app.notFound((c) => {
-  return c.json({ error: 'Not Found', path: c.req.path }, 404);
-});
+// 404 handler (requireFeature answers with the same response for a hidden feature)
+app.notFound(notFoundResponse);
 
 // Error handler
 app.onError((err, c) => {
@@ -1293,6 +1300,12 @@ app.onError((err, c) => {
   // of Sentry (see middleware/dbSaturationResponse.ts).
   const saturated = dbSaturationResponse(err, c);
   if (saturated) return saturated;
+
+  // A statement in a request transaction ran past DB_REQUEST_STATEMENT_TIMEOUT_MS
+  // and Postgres cancelled it: answer 503 DB_STATEMENT_TIMEOUT instead of a
+  // bare 500, and keep it out of Sentry (see middleware/dbStatementTimeoutResponse.ts).
+  const statementTimedOut = dbStatementTimeoutResponse(err, c);
+  if (statementTimedOut) return statementTimedOut;
 
   // #3022 — say out loud what a CONNECT_TIMEOUT actually means before the raw
   // error is logged. The driver's own message is `write CONNECT_TIMEOUT
@@ -1548,6 +1561,7 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
   stopDbPoolHealthMonitor();
   stopWedgedBackendMonitor();
   stopReadOnlySessionRecovery();
+  stopDbStorageSampler();
   // #11741: deferred startup writes (CIS catalog seed, patch-settings repair)
   // must not retry against a pool that is draining.
   stopDeferredWrites();
@@ -1563,12 +1577,9 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
 
   // Best-effort final drain of pending audit retries. Bounded by a hard
   // 5s timeout so a stuck DB doesn't block the rest of shutdown.
-  const boundedAuditDrainTask = async () => {
-    await Promise.race([
-      drainAuditRetryQueue().then(() => undefined),
-      new Promise<void>((resolve) => setTimeout(resolve, 5_000)),
-    ]);
-  };
+  // Pending aggregated refusal counts are written first, so their rows join
+  // the drain (services/refusalAuditAggregator.ts).
+  const boundedAuditDrainTask = () => drainAuditWritesForShutdown(5_000);
 
   // #3922: the LLM egress audit queue is in-process and fire-and-forget, so
   // anything still pending at SIGTERM is simply lost unless we wait for it.
@@ -1634,7 +1645,7 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
     { name: 'drain', tasks: [boundedAuditDrainTask, boundedLlmEgressDrainTask] },
     // 2. Every worker/consumer close — concurrent, as today, but now
     //    guaranteed to fully settle before shared infrastructure goes away.
-    { name: 'workers', tasks: workerShutdownTasks },
+    workersShutdownPhase(workerShutdownTasks),
     // 3. Producer queues + dispatchers (they enqueue INTO Redis; workers are gone).
     {
       name: 'queues',
@@ -1894,6 +1905,9 @@ async function bootstrap(): Promise<void> {
   // default after it becomes writable; recycle them instead of waiting out
   // max_lifetime. One pooled `select` per interval while all is well.
   startReadOnlySessionRecovery();
+  // #11732: database size + DB_STORAGE_LIMIT_GB for the storage headroom
+  // alerts. One pg_database_size() per 5 minutes.
+  startDbStorageSampler();
   // Migrations may have changed role_permissions (W02 seeded agreements:* and
   // back-filled it onto every role holding the equivalent contracts grant), and
   // the permission resolver caches UserPermissions for CACHE_TTL = 5 minutes
@@ -1907,6 +1921,9 @@ async function bootstrap(): Promise<void> {
   // authority changes (pause on lost access, lift its own pauses on recovery).
   if (wispEnabled()) installWispGrantHooks();
   console.log(`[config] Validated: NODE_ENV=${config.NODE_ENV}, port=${config.API_PORT}`);
+  // Wisp autonomy ladder W03b (#12956, plan D13 / S1): the four inputs of
+  // wispActingAvailable, so each API instance's effective acting settings are on record.
+  console.log('[wisp] acting inputs', JSON.stringify(wispActingInputsSummary()));
   if ((process.env.AGENT_BACKUP_SERVER_URL ?? '').trim()) {
     console.log(`[config] AGENT_BACKUP_SERVER_URL active: ${process.env.AGENT_BACKUP_SERVER_URL!.trim()}`);
   }
@@ -2157,6 +2174,9 @@ async function bootstrap(): Promise<void> {
     fetch: app.fetch,
     port
   });
+  // #13765: outlast the proxy's idle timeout, or it reuses connections the
+  // API has just closed and answers the request with 502.
+  applyHttpServerTimeouts(server);
 
   // #9372: one non-blocking TURN preflight (never rejects, never delays boot).
   startTurnPreflight(process.env).catch(() => {
@@ -2231,6 +2251,35 @@ async function bootstrap(): Promise<void> {
     .catch((err) => {
       console.error('[startup] Sealing stored settings secrets failed:', err);
       captureException(err, undefined, { area: 'settings_secret_backfill' });
+    });
+
+  // Staff and portal invites are sealed by the API on issue; this seals, once,
+  // the invites an earlier release stored (they live 7 days), then records
+  // completion in the database. Readers honour an unsealed invite only until
+  // that record exists or a fixed time after this version first started,
+  // whichever is first. Detached like the sweeps around it; retries in process
+  // with backoff; safe on several replicas at once and a no-op once recorded.
+  void runCachedInviteSealing()
+    .then((outcome) => {
+      const s = 'stats' in outcome ? outcome.stats : undefined;
+      const counts = s
+        ? `; ${s.sealed} sealed, ${s.alreadySealed} already sealed, ${s.skipped} left unsealed, `
+          + `${s.unreadable} of another type, ${s.contended} changed concurrently`
+        : '';
+      if (outcome.status === 'already_complete') return;
+      if (outcome.status === 'done' || outcome.status === 'superseded') {
+        console.log(`[startup] Cached invites: ${outcome.status}${counts}`);
+      } else if (outcome.status === 'expired' && !outcome.firstReport) {
+        // Reported by the first boot that saw it.
+        console.log('[startup] Cached invites: time limit passed earlier; unsealed invites are refused');
+      } else {
+        console.error(`[startup] Cached invites: ${outcome.status}${counts}; unsealed invites are refused once the time limit has passed`);
+        captureException(new Error(`cached invite sealing ended: ${outcome.status}`), undefined, { area: 'cached_invite_sealing' });
+      }
+    })
+    .catch((err) => {
+      console.error('[startup] Sealing cached invites failed:', err);
+      captureException(err, undefined, { area: 'cached_invite_sealing' });
     });
 
   // Backup destination credentials (backup_configs.provider_config) are sealed
