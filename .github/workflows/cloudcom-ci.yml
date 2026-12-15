@@ -229,6 +229,7 @@ jobs:
         run: |
           ./scripts/cloudcom/rustdesk/signing.test.ps1
           ./scripts/cloudcom/rustdesk/host-update-policy.test.ps1
+          ./scripts/cloudcom/rustdesk/host-recovery.test.ps1
           ./scripts/cloudcom/rustdesk/test-contract.ps1
           ./scripts/cloudcom/rustdesk/launch-managed.test.ps1
           Install-Module Pester -RequiredVersion 5.7.1 -Scope CurrentUser -Force -Repository PSGallery

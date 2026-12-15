@@ -41,12 +41,10 @@ function Invoke-ApprovedHostUpdate {
     $prior=Join-Path $folder 'rollback.msi'
     [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
     foreach ($item in @(@{File=$incoming;Suffix='';Hash=$msiHash},@{File=$prior;Suffix='/1.5.0.68';Hash='727E175A37585CBB98232C188F46D221EAD9B0B05B69EFB6D2012969ECFB9E85'})) {
-        if ((Test-Path -LiteralPath $item.File) -and !(Test-CloudComNoReparsePath $item.File)) {throw 'Redirected installer path'}
-        Invoke-WebRequest -UseBasicParsing -Uri ($InstallerUrl.AbsoluteUri+$item.Suffix) -OutFile $item.File -TimeoutSec 120 -MaximumRedirection 0
-        if (!(Test-CloudComNoReparsePath $item.File) -or (Get-FileHash -LiteralPath $item.File).Hash -ine $item.Hash) {throw 'Host update file mismatch'}
+        $role=if ($item.Suffix) {'rollback .68'} else {'signed .70'}
+        Get-HostUpdatePackage ($InstallerUrl.AbsoluteUri+$item.Suffix) $item.File $item.Hash $role
     }
     Assert-HostPublisher $incoming
     if (!(Test-HostUpdateIdle)) {throw 'Host is busy. Defer update.'}
-    New-Item -ItemType File -Path $marker -Value (@{started=[datetime]::UtcNow.ToString('o')}|ConvertTo-Json -Compress) -ErrorAction Stop | Out-Null
-    Invoke-ReviewedUpgrade -AllowedComputerName $env:COMPUTERNAME -ExpectedOrganizationId $ExpectedOrganizationId -InstallerPath $incoming -RollbackInstallerPath $prior -InstallerSha256 $msiHash -NewExecutableSha256 $exeHash -NewLibrarySha256 $dllHash -InstallerTimeoutSeconds 300
+    Invoke-ReviewedUpgrade -AllowedComputerName $env:COMPUTERNAME -ExpectedOrganizationId $ExpectedOrganizationId -InstallerPath $incoming -RollbackInstallerPath $prior -InstallerSha256 $msiHash -NewExecutableSha256 $exeHash -NewLibrarySha256 $dllHash -InstallerTimeoutSeconds 300 -AttemptMarker $marker
 }

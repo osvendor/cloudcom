@@ -86,6 +86,7 @@ Assert-Check ((Invoke-UpgradeMsi 'C:\QA\69.msi' 'C:\QA\69.log') -eq 0) 'Successf
 Assert-Check ($script:lastArguments -notmatch 'CLOUDCOM_ADOPT_EXISTING') 'MSI adoption override enabled.'
 $script:exitCode=3010
 Assert-Check ((Invoke-UpgradeMsi 'C:\QA\69.msi' 'C:\QA\69.log') -eq 3010) 'Reboot-required success rejected.'
+Assert-Check $script:installerUnsettled 'Reboot pending allowed concurrent rollback.'
 $script:waitOk=$false; $script:installerUnsettled=$false; $before=$script:starts
 Assert-Throws { Invoke-UpgradeMsi 'C:\QA\69.msi' 'C:\QA\69.log' } 'MSI timeout accepted.'
 Assert-Check ($script:installerUnsettled -and $script:starts -eq $before+1 -and (Test-Path -LiteralPath $script:journal)) 'Timeout did not hold further installer work.'
