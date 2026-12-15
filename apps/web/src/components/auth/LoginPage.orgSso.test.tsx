@@ -163,7 +163,7 @@ describe('LoginPage org-level SSO discovery (#3229)', () => {
     // password form, invite and email-verification paths (which send no
     // Referer and never block). The SSO request must stay exactly what it was:
     // it blocks on failure, so any header-level change is a sign-in risk.
-    it('sends the SSO bootstrap request exactly as before (no referrerPolicy, no signal)', async () => {
+    it('sends a bounded SSO bootstrap request without overriding referrerPolicy', async () => {
       vi.mocked(discoverOrgSso).mockResolvedValue(AUTHENTIK);
 
       let bootstrapInit: RequestInit | undefined;
@@ -189,6 +189,7 @@ describe('LoginPage org-level SSO discovery (#3229)', () => {
 
         await waitFor(() => expect(assign).toHaveBeenCalled());
         expect(bootstrapInit).toStrictEqual({
+          signal: expect.any(AbortSignal),
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },

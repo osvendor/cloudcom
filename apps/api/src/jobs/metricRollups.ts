@@ -199,7 +199,7 @@ export function createMetricRollupsWorker(): Worker<MetricRollupJobData> {
       // future ambient context on this path.
       return runOutsideDbContext(() => runMetricRollupWork(
         job, durationMs => getMetricRollupsQueue().rateLimit(durationMs),
-        () => data.type === 'scan-orgs' ? processScanOrgs(data) : processRollupOrgRange(data),
+        async () => data.type === 'scan-orgs' ? await processScanOrgs(data) : await processRollupOrgRange(data),
       ));
     },
     {

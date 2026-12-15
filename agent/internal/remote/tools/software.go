@@ -20,8 +20,8 @@ type uninstallAttempt struct {
 	args    []string
 	// env is appended to the agent's environment for this attempt; nil
 	// inherits it unchanged.
-	env []string
-	run func() ([]byte, error)
+	env             []string
+	run             func() ([]byte, error)
 	installLocation string
 }
 

@@ -1196,7 +1196,7 @@ async function observeCommandResult(
           eq(deviceCommands.status, 'pending'),
           isNull(deviceCommands.executedAt),
           sql`coalesce(${deviceCommands.result}->>'deliveryDeferred', '') like 'Agent update deferred: %'`,
-        )),
+        )!),
       ))
       .returning({
         id: deviceCommands.id,

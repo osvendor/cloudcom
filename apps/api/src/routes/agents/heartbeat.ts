@@ -897,7 +897,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
       watchdogOnly?: boolean;
       checkAssistCredentials?: boolean;
       mainResponse: Record<string, unknown> & { assistRevisions?: AssistOwnerRevision[] };
-      remoteManagement?: RemoteManagementDecision;
+      remoteManagement: RemoteManagementDecision;
     }> => {
 
   // #8318 §6.4: the beat's FIRST statement reads its own row bound to the
@@ -1254,6 +1254,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
       deviceId: device.id,
       siteKey: `${device.orgId}:${device.siteId ?? 'unassigned'}`,
       watchdogOnly: true,
+      remoteManagement: { resolved: false, value: false },
       mainResponse: {
       commands: await prepareClaimedCommandsForDelivery(watchdogCommands, {
         reportedScriptSecretEnvVersion: normalizeReportedScriptSecretEnvVersion(

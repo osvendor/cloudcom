@@ -966,7 +966,7 @@ describe('command queue service', () => {
     vi.mocked(db.update).mockReturnValue({ set } as any);
     const promise = waitForCommandResult('normal-timeout', 50, 100);
     await vi.advanceTimersByTimeAsync(100);
-    expect(await promise).toEqual(timedOut);
+    expect(await promise).toEqual({ ...timedOut, provenance: 'server_outcome' });
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }));
   });
 

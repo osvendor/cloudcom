@@ -119,7 +119,7 @@ describe('ticketNotifyWorker M365 Graph fork', () => {
     });
 
     expect(sendThreadedMock).toHaveBeenCalledTimes(1);
-    expect(sendThreadedMock).toHaveBeenCalledWith(MAILBOX, 'orig-1', expect.stringContaining('<!doctype html>'), 'cust@x.com', '[KQ-1] New reply: Printer new line');
+    expect(sendThreadedMock).toHaveBeenCalledWith(MAILBOX, 'orig-1', expect.stringContaining('<!doctype html>'), 'cust@x.com', '[T-1] New reply: Printer new line');
     expect(sendNewMock).not.toHaveBeenCalled();
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
@@ -181,7 +181,7 @@ describe('ticketNotifyWorker M365 Graph fork', () => {
     expect(call[0]).toEqual(MAILBOX);
     expect(call[1]).toBe('orig-1');
     expect(call[3]).toBe('jane@x.com');
-    expect(call[4]).toBe('[KQ04YOHZ-N] We received your request: printer down');
+    expect(call[4]).toBe('[T-2026-0001] We received your request: printer down');
     expect(sendNewMock).not.toHaveBeenCalled();
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
@@ -200,7 +200,7 @@ describe('ticketNotifyWorker M365 Graph fork', () => {
     expect(sendThreadedMock).toHaveBeenCalledTimes(1);
     const call = sendThreadedMock.mock.calls[0]! as unknown as unknown[];
     expect(call[3]).toBe('cust@x.com');
-    expect(call[4]).toBe('[KQ-1] New reply: Printer');
+    expect(call[4]).toBe('[T-1] New reply: Printer');
   });
 
   it('uses sendNewMail when the mailbox is connected but there is no original message id', async () => {
