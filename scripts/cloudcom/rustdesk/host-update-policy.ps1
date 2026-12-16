@@ -9,7 +9,7 @@ function Test-HostUpdateIdle {
 }
 function Test-HostUpdateDue {
     param([string]$Digest,[datetime]$Start,[datetime]$Now,[string]$Machine)
-    if ($Digest -notin @('B5E885348145403A7A5C10D130DCD45916129D7D9037DE1FDFAF5F831E81B6E7','C148DA5134774B9572E2251DB8A8FB189A91E5DF118E18CC7B63F6426D88E60E','C3940276D907A924FD4285F20148CCE079564A0BBCB22DC561B617D0FA3EB3E3')) {return $false}
+    if ($Digest -notin @('B5E885348145403A7A5C10D130DCD45916129D7D9037DE1FDFAF5F831E81B6E7','C3940276D907A924FD4285F20148CCE079564A0BBCB22DC561B617D0FA3EB3E3')) {return $false}
     $hash=[Security.Cryptography.SHA256]::Create()
     try { $slot=$hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($Machine))[0] }
     finally { $hash.Dispose() }

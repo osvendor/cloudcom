@@ -8,8 +8,8 @@ assets. Preserve valid vendor signatures. Verify every final packaged executable
 DLL, embedded custom action and driver signature, plus the outer MSI signature.
 
 `build-host-policy-155.mjs` updates the existing versioned partner policies while
-preserving their organization bindings. Known .68, .69 and .70 payloads use their
-matching immutable rollback MSI. Updates require a newer pinned release, an idle
+preserving their organization bindings. Stable .68 and .70 payloads use their
+matching immutable rollback MSI. The separate .69 direct-transport pilot remains pinned. Updates require a newer pinned release, an idle
 host, MSI ownership and unchanged identity, enrollment, ACL and private routing.
 Protected recovery journals and failed-attempt markers remain in force.
 
