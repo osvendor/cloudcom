@@ -8,7 +8,7 @@ import { resolveRemoteAccount, staffRemoteSignInUrl, type RemoteAccount } from '
 import { RemoteComputerDirectory, type RemoteComputer } from './RemoteComputerDirectory';
 
 const HOME = '/remote/computers';
-const VIEWER_DOWNLOAD = '/downloads/managed-viewer/OS-Consultants-Remote-Access-1.0.8-x64.msi';
+const VIEWER_DOWNLOAD = '/downloads/managed-viewer/OS-Consultants-Remote-Access-1.0.9-x64.msi';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const defaultNavigate = (url: string) => window.location.assign(url);
 
@@ -128,8 +128,8 @@ export default function RemoteComputersPage({ navigate = defaultNavigate }: { na
         {(account?.kind === 'staff' || account?.kind === 'customer') && <a
           className="rounded border px-3 py-1.5 hover:bg-muted"
           href={VIEWER_DOWNLOAD}
-          download="OS-Consultants-Remote-Access-1.0.8-x64.msi"
-          title="Windows 64-bit · version 1.0.8"
+          download="OS-Consultants-Remote-Access-1.0.9-x64.msi"
+          title="Windows 64-bit · version 1.0.9"
         >Download viewer for Windows</a>}
         <button className="rounded border px-3 py-1.5" disabled={loading} onClick={() => setGeneration(g => g + 1)}>Refresh</button>
       </nav>

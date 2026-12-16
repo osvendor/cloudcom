@@ -8,7 +8,7 @@ param(
     [string]$BreezeInstallerPath,
     [ValidatePattern('^[A-Fa-f0-9]{64}$')][string]$BreezeInstallerSha256,
     [ValidateRange(30,900)][int]$EnrollmentWaitSeconds = 660,
-    [ValidateSet('1.5.0.68','1.5.0.70')][string]$HostVersion='1.5.0.70'
+    [ValidateSet('1.5.0.68','1.5.0.70','1.5.5.1')][string]$HostVersion='1.5.5.1'
 )
 $ErrorActionPreference = 'Stop'
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'This package requires Windows x64.' }
@@ -23,6 +23,7 @@ function Install-Package([string]$Path,[string]$Properties='') {
     if ($process.ExitCode -eq 3010) { Write-Warning 'Windows reports that a restart is required.' }
 }
 $hostPins=@{
+    '1.5.5.1'='1FC8EFDB377654247695B92C8CAF5EC08E1B47D10EE6BB2A6B0487B997C8FC0C'
     '1.5.0.68'='727E175A37585CBB98232C188F46D221EAD9B0B05B69EFB6D2012969ECFB9E85'
     '1.5.0.70'='7B808D7770F3041D3801A8595CC53365CDCA7E1B93310EA8CE70A24302946AA2'
 }
