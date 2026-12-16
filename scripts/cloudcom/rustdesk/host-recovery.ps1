@@ -13,9 +13,12 @@ function Get-HostUpdateHold {
         if (!(Test-Path -LiteralPath $dll -PathType Leaf) -or !(Test-CloudComNoReparsePath $dll) -or
             (Get-FileHash -LiteralPath $dll).Hash -notin @('C3940276D907A924FD4285F20148CCE079564A0BBCB22DC561B617D0FA3EB3E3',$dllHash)) {return 'previous_attempt_unverified'}
     }
-    $marker=Join-Path $env:ProgramData 'CloudCom\ManagedHostUpdates\1.5.5.1\started.json'
-    if (Test-Path -LiteralPath $marker) {
-        if (!(Test-Path -LiteralPath $dll -PathType Leaf) -or !(Test-CloudComNoReparsePath $dll) -or (Get-FileHash -LiteralPath $dll).Hash -ne $dllHash) {return 'previous_attempt_unverified'}
+    foreach ($version in '1.5.5.1','1.5.5.2') {
+        $marker=Join-Path $env:ProgramData "CloudCom\ManagedHostUpdates\$version\started.json"
+        if (Test-Path -LiteralPath $marker) {
+            if (!(Test-CloudComNoReparsePath $marker) -or !(Test-CloudComPrivatePath $marker)) {return 'previous_marker_untrusted'}
+            if (!(Test-Path -LiteralPath $dll -PathType Leaf) -or !(Test-CloudComNoReparsePath $dll) -or (Get-FileHash -LiteralPath $dll).Hash -ne $dllHash) {return 'previous_attempt_unverified'}
+        }
     }
 }
 function Get-HostUpdatePackage {

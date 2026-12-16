@@ -22,6 +22,11 @@ Assert-Throws { Assert-UpgradeOrganization "other_org_id: $org" $org } 'Noncanon
 Assert-UpgradePayload 'known-exe' 'known-dll' 'known-exe' 'known-dll'; $script:checks++
 Assert-Throws { Assert-UpgradePayload 'known-exe' 'unknown-dll' 'known-exe' 'known-dll' } 'Mixed payload accepted.'
 Assert-Throws { Assert-UpgradePayload 'stock-exe' 'known-dll' 'known-exe' 'known-dll' } 'Unknown executable accepted.'
+$stable=(Get-Content (Join-Path $PSScriptRoot 'host-release.json') -Raw|ConvertFrom-Json)
+$stableExe='091B1413C40D9A388121B48AD0BF36F49CF16B3EFDA26ED60647EBF16C5F78E4'
+$stableDll='5598CA6F1425AA6ECCDF1812368BE767D2FFCE22C850EE755DAB97E914B43F8F'
+Assert-Check ((Get-UpgradeRelease $stable.sha256 $stableExe $stableDll) -eq $stable.version) 'Current release rejected.'
+Assert-Throws { Get-UpgradeRelease $stable.sha256 $stableExe ('0'*64) } 'Changed library accepted.'
 $signedMsi='7B808D7770F3041D3801A8595CC53365CDCA7E1B93310EA8CE70A24302946AA2'
 $signedExe='CC26DF58CC94D6964202193E73C27D19694C9C09AB286C66943C66889969EADF'
 $signedDll='C3940276D907A924FD4285F20148CCE079564A0BBCB22DC561B617D0FA3EB3E3'

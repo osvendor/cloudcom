@@ -1,4 +1,4 @@
-# Policy helpers for the MSI-owned .68/.69/.70 to signed 1.5.5.1 transition.
+# Policy helpers for the MSI-owned .68/.69/.70 to signed 1.5.5.2 transition.
 function Test-HostUpdateIdle {
     $manager=Get-CimInstance Win32_Process -Filter "Name='rustdesk.exe'" -ErrorAction Stop
     foreach ($process in $manager) {
@@ -44,7 +44,7 @@ function Assert-HostPublisher([string]$File) {
     if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -cne 'OS Consultants LLC') { throw 'Expected timestamped OS Consultants LLC signature.' }
 }
 function Invoke-ApprovedHostUpdate {
-    $folder=Join-Path $env:ProgramData 'CloudCom\ManagedHostUpdates\1.5.5.1'
+    $folder=Join-Path $env:ProgramData 'CloudCom\ManagedHostUpdates\1.5.5.2'
     Set-CloudComPrivateDirectory $folder
     $marker=Join-Path $folder 'started.json'
     if (Test-Path -LiteralPath $marker) {throw 'Previous signed update needs review.'}

@@ -2,7 +2,7 @@
 
 ## RustDesk 1.5.5 release
 
-The signed managed host is 1.5.5.1 and the signed viewer is 1.0.9. Keep GPU
+The signed managed host is 1.5.5.2 and the signed viewer is 1.0.9. Keep GPU
 acceleration, the existing managed authorization and routing, and the printer
 assets. Preserve valid vendor signatures. Verify every final packaged executable,
 DLL, embedded custom action and driver signature, plus the outer MSI signature.
@@ -12,6 +12,11 @@ preserving their organization bindings. Stable .68 and .70 payloads use their
 matching immutable rollback MSI. The separate .69 direct-transport pilot remains pinned. Updates require a newer pinned release, an idle
 host, MSI ownership and unchanged identity, enrollment, ACL and private routing.
 Protected recovery journals and failed-attempt markers remain in force.
+
+The 1.5.5.2 installer waits for the service to reach Running and reports startup
+failure to Windows Installer. It removes the fallback that could delete a
+service during startup. The signed payload matches 1.5.5.1, so healthy hosts
+already running that payload do not need another installation.
 
 The owner explicitly requested rollout without endpoint canary validation for
 this release, including removal of the edition-only Home hold. Do not describe
