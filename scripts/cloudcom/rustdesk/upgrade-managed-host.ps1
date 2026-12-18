@@ -9,14 +9,20 @@ param(
     [string]$AttemptMarker,
     [ValidateRange(60,1800)][int]$InstallerTimeoutSeconds=900
 )
-# Explicit one-device 68 -> 69 pilot or signed 70 MSI release, not desired-state repair or adoption.
+# Explicit one-device checksum-pinned managed MSI upgrade, not desired-state repair or adoption.
 # Bundle common.ps1 after this parameter block when saving as a Breeze script.
 . "$PSScriptRoot\common.ps1"
 Assert-CloudComTarget $AllowedComputerName
 if (![Environment]::Is64BitProcess) { throw '64-bit SYSTEM PowerShell required.' }
-$oldMsiHash='727E175A37585CBB98232C188F46D221EAD9B0B05B69EFB6D2012969ECFB9E85'
-$oldExeHash='ADF4C6313FB717FB62B6447A67CF5406207228945ABC2FB799E04E89210975BE'
-$oldDllHash='B5E885348145403A7A5C10D130DCD45916129D7D9037DE1FDFAF5F831E81B6E7'
+$baselines=@{
+ '727E175A37585CBB98232C188F46D221EAD9B0B05B69EFB6D2012969ECFB9E85'=@{Version='1.5.0.68';Exe='ADF4C6313FB717FB62B6447A67CF5406207228945ABC2FB799E04E89210975BE';Dll='B5E885348145403A7A5C10D130DCD45916129D7D9037DE1FDFAF5F831E81B6E7'}
+ 'B8232E4E6DF3FC11AC2877EBA9E4FC753B2B61891B48B4145791AECB6205A211'=@{Version='1.5.0.69';Exe='ADF4C6313FB717FB62B6447A67CF5406207228945ABC2FB799E04E89210975BE';Dll='C148DA5134774B9572E2251DB8A8FB189A91E5DF118E18CC7B63F6426D88E60E'}
+ '7B808D7770F3041D3801A8595CC53365CDCA7E1B93310EA8CE70A24302946AA2'=@{Version='1.5.0.70';Exe='CC26DF58CC94D6964202193E73C27D19694C9C09AB286C66943C66889969EADF';Dll='C3940276D907A924FD4285F20148CCE079564A0BBCB22DC561B617D0FA3EB3E3'}
+}
+$oldMsiHash=(Get-FileHash -LiteralPath $RollbackInstallerPath -Algorithm SHA256).Hash
+$baseline=$baselines[$oldMsiHash]
+if (!$baseline) {throw 'Unapproved rollback release.'}
+$oldExeHash=$baseline.Exe; $oldDllHash=$baseline.Dll
 $exe=Join-Path $env:ProgramFiles 'RustDesk\RustDesk.exe'
 $dll=Join-Path (Split-Path $exe) 'librustdesk.dll'
 $enrollment=Join-Path $env:ProgramData 'Breeze\data\rustdesk\native-admission.dpapi'
@@ -40,6 +46,10 @@ function Get-UpgradeRelease([string]$Msi,[string]$Executable,[string]$Library) {
         '7B808D7770F3041D3801A8595CC53365CDCA7E1B93310EA8CE70A24302946AA2' {
             Assert-UpgradePayload $Executable $Library 'CC26DF58CC94D6964202193E73C27D19694C9C09AB286C66943C66889969EADF' 'C3940276D907A924FD4285F20148CCE079564A0BBCB22DC561B617D0FA3EB3E3'
             return '1.5.0.70'
+        }
+        '27E95A386B18DC5CDB11DFF3E6ADA1CFFE1EDD49B6105EDA7B570A6480A9AACE' {
+            Assert-UpgradePayload $Executable $Library '091B1413C40D9A388121B48AD0BF36F49CF16B3EFDA26ED60647EBF16C5F78E4' '5598CA6F1425AA6ECCDF1812368BE767D2FFCE22C850EE755DAB97E914B43F8F'
+            return '1.5.5.2'
         }
         default { throw 'Unapproved managed host release.' }
     }
@@ -198,8 +208,9 @@ try {
     Assert-UpgradePayload (Get-FileHash -LiteralPath $exe).Hash (Get-FileHash -LiteralPath $dll).Hash $oldExeHash $oldDllHash
     if ((Get-FileHash -LiteralPath $InstallerPath).Hash -ine $InstallerSha256 -or (Get-FileHash -LiteralPath $RollbackInstallerPath).Hash -ine $oldMsiHash) { throw 'Unapproved upgrade or rollback MSI.' }
     $targetVersion=Get-UpgradeRelease $InstallerSha256 $NewExecutableSha256 $NewLibrarySha256
+    if ([version]$targetVersion -le [version]$baseline.Version) {throw 'A newer approved managed host version is required.'}
     $newMetadata=Read-UpgradeMsiMetadata $InstallerPath; Assert-UpgradeMsiMetadata $newMetadata $targetVersion
-    $oldMetadata=Read-UpgradeMsiMetadata $RollbackInstallerPath; Assert-UpgradeMsiMetadata $oldMetadata '1.5.0.68'
+    $oldMetadata=Read-UpgradeMsiMetadata $RollbackInstallerPath; Assert-UpgradeMsiMetadata $oldMetadata $baseline.Version
     Assert-UpgradeMsiOwned $oldMetadata.ProductCode
     if ($newMetadata.ProductCode -ieq $oldMetadata.ProductCode) { throw 'A distinct managed upgrade ProductCode is required.' }
     $service=Get-CimInstance Win32_Service -Filter "Name='RustDesk'"
@@ -215,11 +226,11 @@ try {
     foreach ($item in Get-ChildItem -LiteralPath $configRoot -Recurse -Force) { if (!(Test-CloudComNoReparsePath $item.FullName)) { throw 'Redirected service configuration cannot be backed up.' } }
     Copy-Item -LiteralPath $configRoot -Destination (Join-Path $backup 'config') -Recurse
 
-    $installer=Join-Path $backup ("approved-$targetVersion.msi"); $rollback=Join-Path $backup 'approved-68.msi'
+    $installer=Join-Path $backup ("approved-$targetVersion.msi"); $rollback=Join-Path $backup ('rollback-'+$baseline.Version+'.msi')
     Copy-Item -LiteralPath $InstallerPath -Destination $installer; Copy-Item -LiteralPath $RollbackInstallerPath -Destination $rollback
     if ((Get-FileHash $installer).Hash -ine $InstallerSha256 -or (Get-FileHash $rollback).Hash -ine $oldMsiHash) { throw 'Protected staged MSI checksum mismatch.' }
     if ((Get-FileHash -LiteralPath $enrollment).Hash -ine $enrollmentHash -or (Get-Acl -LiteralPath $enrollment).Sddl -cne $enrollmentAcl) { throw 'Enrollment changed before installation.' }
-    if ($targetVersion -eq '1.5.0.70' -and $PSBoundParameters.ContainsKey('AttemptMarker')) {
+    if ($PSBoundParameters.ContainsKey('AttemptMarker')) {
         New-Item -ItemType File -Path $AttemptMarker -Value (@{started=[datetime]::UtcNow.ToString('o')}|ConvertTo-Json -Compress) -ErrorAction Stop | Out-Null
     }
     $exitCode=Invoke-UpgradeMsi $installer (Join-Path $backup 'upgrade.log')
@@ -230,7 +241,7 @@ try {
     $failure=$_
     if ($script:installerStarted -and !$script:installerUnsettled -and $backup) {
         try {
-            # Installer has exited. Restore only the exact approved 68 MSI,
+            # Installer has exited. Restore only the exact approved baseline MSI,
             # never a stock binary or a newly generated target identity.
             if ((Invoke-UpgradeMsi $rollback (Join-Path $backup 'rollback.log') $true) -ne 0) { throw 'Rollback requires restart and review.' }
             Assert-UpgradeMsiOwned $oldMetadata.ProductCode
@@ -238,7 +249,7 @@ try {
             Copy-Item -Path (Join-Path $backup 'config\*') -Destination $configRoot -Recurse -Force
             Wait-UpgradeServiceState -State Running -RequestChange
             Assert-UpgradePostflight $oldExeHash $oldDllHash $identity $enrollmentHash $enrollmentAcl $routingHash
-            Write-Output 'Upgrade failed; verified approved 68 rollback completed with the existing identity.'
+            Write-Output 'Upgrade failed; verified approved baseline rollback completed with the existing identity.'
         } catch {
             @{State='rollback_requires_review';Utc=[datetime]::UtcNow.ToString('o')} | ConvertTo-Json -Compress | Set-Content -LiteralPath $journal -Encoding UTF8
             throw 'Upgrade failed and rollback requires manual review; inspect protected logs. No further installer will start automatically.'

@@ -25,6 +25,21 @@ try {
     [IO.File]::WriteAllText($file,'known')
     $hash=(Get-FileHash $file).Hash
     if (Get-HostUpdateHold) {throw 'Clean endpoint held'}
+    $dll=$file; $dllHash=$hash
+    $updates=Join-Path $root 'CloudCom\ManagedHostUpdates'
+    foreach($revision in '1.5.5.1','1.5.5.2'){
+        $directory=Join-Path $updates $revision
+        [void][IO.Directory]::CreateDirectory($directory)
+        $marker=Join-Path $directory 'started.json'
+        [IO.File]::WriteAllText($marker,'{}')
+        if (Get-HostUpdateHold) {throw 'Matching payload incorrectly held'}
+        $dllHash='different'
+        if ((Get-HostUpdateHold) -ne 'previous_attempt_unverified') {throw 'Unverified attempt ignored'}
+        $dllHash=$hash
+        [IO.File]::Delete($marker)
+        [IO.Directory]::Delete($directory)
+    }
+    [IO.Directory]::Delete($updates)
     foreach ($state in 'installer_unsettled','windows_installer_busy','reboot_pending','rollback_requires_review'){
         @{State=$state}|ConvertTo-Json|Set-Content $journal
         if ((Get-HostUpdateHold) -ne $state) {throw 'Missing installer hold'}
