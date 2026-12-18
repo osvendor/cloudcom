@@ -32,8 +32,8 @@ describe('shared remote browser directory', () => {
     render(<RemoteComputersPage navigate={m.navigate} />);
     await screen.findByText('SECOND');
     const download = screen.getByRole('link', { name: 'Download viewer for Windows' });
-    expect(download).toHaveAttribute('href', '/downloads/managed-viewer/OS-Consultants-Remote-Access-1.0.9-x64.msi');
-    expect(download).toHaveAttribute('download', 'OS-Consultants-Remote-Access-1.0.9-x64.msi');
+    expect(download).toHaveAttribute('href', '/downloads/managed-viewer/OS-Consultants-Remote-Access-1.0.10-x64.msi');
+    expect(download).toHaveAttribute('download', 'OS-Consultants-Remote-Access-1.0.10-x64.msi');
     expect(m.staffFetch).toHaveBeenNthCalledWith(2, `/staff-native/browser/devices?cursor=${secondId}`, { skipOrgIdInjection: true });
     fireEvent.click(screen.getAllByRole('button', { name: 'Web Remote' })[1]!);
     expect(m.navigate).toHaveBeenCalledWith(`/remote/desktop/${id}`);
@@ -86,8 +86,8 @@ describe('shared remote browser directory', () => {
       .mockResolvedValueOnce(Response.json({ launch: { url: `/portal/remote/${secondId}` } }));
     render(<RemoteComputersPage navigate={m.navigate} />);
     const download = await screen.findByRole('link', { name: 'Download viewer for Windows' });
-    expect(download).toHaveAttribute('href', '/downloads/managed-viewer/OS-Consultants-Remote-Access-1.0.9-x64.msi');
-    expect(download).toHaveAttribute('download', 'OS-Consultants-Remote-Access-1.0.9-x64.msi');
+    expect(download).toHaveAttribute('href', '/downloads/managed-viewer/OS-Consultants-Remote-Access-1.0.10-x64.msi');
+    expect(download).toHaveAttribute('download', 'OS-Consultants-Remote-Access-1.0.10-x64.msi');
     fireEvent.click(screen.getByRole('button', { name: 'Web Remote' }));
     await waitFor(() => expect(m.navigate).toHaveBeenCalledWith(`/portal/remote/${secondId}`));
     expect(m.fetch).toHaveBeenLastCalledWith('/api/v1/portal/remote/sessions', expect.objectContaining({
