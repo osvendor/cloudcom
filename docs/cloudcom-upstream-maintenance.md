@@ -1401,3 +1401,13 @@ Use scripts/cloudcom/signing/breeze/Build-SignedBreeze.ps1 for a new native rele
     node scripts/cloudcom/signing/verify-release.mjs
 
 RustDesk has independent host and viewer releases. Follow scripts/cloudcom/rustdesk/README.md for both builders. Preserve the last approved installer and digest until the signed replacement passes acceptance.
+
+## Windows managed RustDesk health (2026-12-19)
+
+Agent-only change in agent/go.mod and agent/internal/heartbeat/heartbeat.go
+plus rustdesk_health*.go. The Windows service reports bounded rustdeskHealth
+status on HTTP heartbeats. Refresh every four minutes and discard after five.
+Other platforms omit it. Keep the host version, binary pairs and routing
+policy aligned on upgrade. No credentials, repair or schema migration.
+TestRustDeskHealth* passed on OS-TEST. Server consumption and signed rollout
+remain separate. Revert to an agent without the field to resume legacy probes.
