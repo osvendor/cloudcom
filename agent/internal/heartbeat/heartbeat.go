@@ -98,6 +98,7 @@ const pendingActivationClockSkew = 10 * time.Minute
 const selfInitiatedRenewalLeadTime = 24 * time.Hour
 
 type HeartbeatPayload struct {
+	RustDeskHealth      *RustDeskHealth            `json:"rustdeskHealth,omitempty"`
 	Containment         *ContainmentReport         `json:"containment,omitempty"`
 	NetworkContextV1    *networkcontext.Report     `json:"networkContextV1,omitempty"`
 	NetworkContextReset *NetworkContextReset       `json:"networkContextReset,omitempty"`
@@ -518,6 +519,7 @@ func (h *Heartbeat) lifecycleMode() string {
 }
 
 type Heartbeat struct {
+	managedHostHealth rustDeskHealthCache
 	// rebind is the reattach rebind flow's state (#8318, rebind_flow.go).
 	rebind      rebindState
 	containment *containmentRuntime
@@ -5916,9 +5918,10 @@ func (h *Heartbeat) sendHeartbeat() {
 		ObservedAt:       time.Now().UTC(),
 	})
 	payload := HeartbeatPayload{
-		Status:        status,
-		AgentVersion:  h.agentVersion,
-		HelperVersion: h.helperMgr.InstalledVersion(),
+		RustDeskHealth: h.rustDeskHealthForBeat(),
+		Status:         status,
+		AgentVersion:   h.agentVersion,
+		HelperVersion:  h.helperMgr.InstalledVersion(),
 		// Observed by the previous heartbeat's Apply (#6925).
 		HelperInstallIssue: h.helperMgr.InstallIssue(),
 		WatchdogVersion:    h.installedWatchdogVersion(),
